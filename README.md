@@ -423,7 +423,7 @@ Ek deneyler:
 
 - **Geometri hassasiyeti:** Boşluk oranı taranarak başarı oranı ve vites değişim sayısı ölçülür (TODO).
 - **Dinamik durum:** `simulation/scenarios/dynamic/` altındaki senaryolar; ölçülenler: yeniden planlama sayısı, yeniden planlama süresi (ms), başarı. Engel konumu/zamanı ve hedef kayma miktarı taranarak genişletilebilir (TODO).
-- **Başarısızlık analizi:** Başarısız koşular sınıflandırılır (yol bulunamadı / zaman aşımı / takipte çarpışma / hedefe ulaşamama) ve nedenleri incelenir (TODO).
+- **Başarısızlık analizi:** `simulation/failure_analysis.py` (boşluk oranı ve koridor taramaları, dinamik engel konum haritası, Hybrid A\* ablasyonu, çözünürlük deneyi). Bulgular ve figürler: **[docs/basarisizlik_analizi.md](docs/basarisizlik_analizi.md)**. Öne çıkanlar: `exhausted` sonuçları fiziksel imkânsızlık değil; planlayıcı engellere mm düzeyinde yaklaşıyor (maliyette mesafe terimi yok); 0.1 m güvenlik payıyla `parallel_hard` çözülemez hale geliyor.
 
 Zaman metrikleri **tek bir bilgisayarda** ölçülür. Donanım bilgisi: TODO.
 
@@ -512,6 +512,7 @@ gantt
 | 2026-11-30 | Reeds–Shepp tamamlandı (18 kelime tipi / 48 aday, uç nokta doğrulamalı), `ReedsSheppPlanner` taban çizgisi, 19 test (simetri ve üçgen eşitsizliği dahil) | En kısa RS eğrisi 6 senaryonun hepsinde park etmiş araçlara çarpıyor (beklenen); `reeds_shepp_length` ≈ 48 µs/çağrı | Kişi A: Hybrid A\* (analitik genişleme için `first_collision_free_path` hazır) |
 | 2026-11-30 | Hybrid A\* tamamlandı: hedeften arama, maliyet-duyarlı RS heuristic'i, analitik genişleme, optimuma kadar devam; `ParkingEnv`'e mesafe ızgaralı hızlı ön kontrol | 6/6 senaryo çözülüyor (paralel ~0.1 s, dik ≤ 2.7 s). İlk sürüm `parallel_hard`'da zaman aşımına düşüyordu, hedeften arama ile çözüldü. Büyük dolambaçlı açık alanlarda yavaş (~7 s) | Dinamik yeniden planlama (yeni engel / hedef kayması); Pure Pursuit gelince uçtan uca deneme |
 | 2026-11-30 | Dinamik yeniden planlama: `ReplanningExecutor` (yeni engel / hedef kayması / takip hatası tetikleyicileri), YAML `events:`, 3 dinamik senaryo, animasyonda beliren engeller ve değişen referans, `run_dynamic_demo.py`, 10 test | Olaylar ilk sürümde planlama süresini içeren saate bağlıydı ve tekrarlanabilir değildi; sürüş zamanına taşındı. Kontrolcü modu sahte bir kontrolcüyle test edildi, Pure Pursuit ile henüz denenmedi | Pure Pursuit gelince kapalı döngü deneme; başarısızlık analizi için engel konumu taraması |
+| 2026-11-30 | Başarısızlık analizi altyapısı ve ilk sonuçlar (`failure_analysis.py`, `failure_plots.py`, `scenario_builder.py`), rapor `docs/basarisizlik_analizi.md` | Analiz, Hybrid A\* maliyetinde bir hata ortaya çıkardı (direksiyon cezası primitive başınaydı → metre başına yapıldı). Tek seferlik süre ölçümleri ~2.5 kat gürültülü → medyan kullanılıyor. **Ekip kararı gerekli:** güvenlik payı 0 mı 0.1 m mi? | Ekip kararı; mesafe maliyeti (Voronoi alanı); kaba→ince çözünürlük; RRT\* ve Pure Pursuit gelince analizlerin tekrarı |
 
 ---
 

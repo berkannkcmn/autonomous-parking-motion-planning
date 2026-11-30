@@ -210,8 +210,14 @@ class ReplanningExecutor:
         )
 
     # --------------------------------------------------------------------- run
-    def run(self, env: ParkingEnv, events: list[Event] | None = None) -> ExecutionResult:
-        """Execute from ``env.start`` to ``env.goal``. NOTE: ``env`` is modified by events."""
+    def run(
+        self, env: ParkingEnv, events: list[Event] | None = None, initial_path: Path | None = None
+    ) -> ExecutionResult:
+        """Execute from ``env.start`` to ``env.goal``. NOTE: ``env`` is modified by events.
+
+        ``initial_path`` skips the initial planning call (e.g. when many runs share the
+        same initial plan); it is recorded with 0 ms planning time.
+        """
         cfg = self.config
         pending = sorted(events or [], key=lambda e: e.time)
         driven: Path = []
@@ -243,9 +249,12 @@ class ReplanningExecutor:
             return _Ref(path)
 
         # ---- initial plan
-        path, ms = self._plan(state, env.goal, env)
-        replans.append(ReplanRecord(sim_t, "initial", ms, path is not None, len(driven),
-                                    self._planner_reason()))
+        if initial_path is not None:
+            path, ms, reason = initial_path, 0.0, ""
+        else:
+            path, ms = self._plan(state, env.goal, env)
+            reason = self._planner_reason()
+        replans.append(ReplanRecord(sim_t, "initial", ms, path is not None, len(driven), reason))
         driven.append((*state, path[0][3] if path else 1))
         if path is None:
             return result(False, "initial_plan_failed")
