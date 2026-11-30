@@ -1,0 +1,18 @@
+# DYNAMIC (failure case): parallel_easy + an object appears INSIDE the slot at t = 2 s.
+# Expected: path blocked -> re-plan fails (goal in collision) -> 'replan_failed'.
+name: dynamic_parallel_blocked_slot
+type: parallel
+difficulty: easy
+gap_ratio: 1.6            # slot length / vehicle length
+bounds: [0.0, 0.0, 32.0, 9.0] # x_min, y_min, x_max, y_max
+safety_margin: 0.0
+spot: {center: [15.6, 1.25], yaw: 0.0, length: 7.2, width: 2.5}
+obstacles:
+  - {type: car, center: [4.25, 1.25, 0.0]}
+  - {type: car, center: [9.75, 1.25, 0.0]}
+  - {type: car, center: [21.45, 1.25, 0.0]}
+  - {type: car, center: [26.95, 1.25, 0.0]}
+start: [20.2, 4.25, 0.0]
+goal: [14.25, 1.25, 0.0]
+events:
+  - {time: 2.0, type: obstacle, box: [14.8, 0.6, 15.6, 1.4]}

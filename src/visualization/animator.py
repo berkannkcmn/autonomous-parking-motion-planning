@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass, field
 from pathlib import Path as FsPath
 
 import matplotlib.pyplot as plt
@@ -24,7 +25,37 @@ def _patch(poly: Polygon, **kwargs) -> MplPolygon:
     return MplPolygon(list(poly.exterior.coords), closed=True, **kwargs)
 
 
-def draw_env(ax: Axes, env: ParkingEnv, show_start_goal: bool = True) -> None:
+@dataclass
+class DynamicOverlay:
+    """Things that change during an animation (e.g. from ``ReplanningExecutor``).
+
+    Each entry is ``(frame, item)``; the item becomes visible / active from that frame on.
+    Obstacles listed here are NOT drawn statically even if they are in ``env.obstacles``.
+    """
+
+    obstacles: list[tuple[int, Polygon]] = field(default_factory=list)
+    goals: list[tuple[int, State]] = field(default_factory=list)  # first entry = initial goal
+    references: list[tuple[int, Path]] = field(default_factory=list)
+
+
+def _active(items: list, frame: int):
+    current = None
+    for f, item in items:
+        if f <= frame:
+            current = item
+    return current
+
+
+def draw_env(
+    ax: Axes,
+    env: ParkingEnv,
+    show_start_goal: bool = True,
+    skip_obstacles: set[int] | None = None,
+    goal: State | None = None,
+) -> None:
+    """Draw bounds, slot, obstacles (except ids in ``skip_obstacles``), start and goal."""
+    skip_obstacles = skip_obstacles or set()
+    goal = env.goal if goal is None else goal
     x_min, y_min, x_max, y_max = env.bounds
     ax.add_patch(
         MplPolygon(
@@ -36,13 +67,14 @@ def draw_env(ax: Axes, env: ParkingEnv, show_start_goal: bool = True) -> None:
         ax.add_patch(_patch(env.spot.polygon, fill=True, facecolor="#d8f5d0",
                             edgecolor="green", linestyle="--", linewidth=1.2))
     for obs in env.obstacles:
-        ax.add_patch(_patch(obs, facecolor="0.55", edgecolor="0.2"))
+        if id(obs) not in skip_obstacles:
+            ax.add_patch(_patch(obs, facecolor="0.55", edgecolor="0.2"))
     if show_start_goal:
         ax.add_patch(_patch(vehicle_polygon(env.start, env.params), fill=False,
                             edgecolor="0.4", linestyle=":", linewidth=1.2))
-        ax.add_patch(_patch(vehicle_polygon(env.goal, env.params), fill=False,
+        ax.add_patch(_patch(vehicle_polygon(goal, env.params), fill=False,
                             edgecolor="green", linestyle="--", linewidth=1.5))
-        ax.plot(*env.goal[:2], marker="x", color="green")
+        ax.plot(*goal[:2], marker="x", color="green")
     ax.set_xlim(x_min - 1.0, x_max + 1.0)
     ax.set_ylim(y_min - 1.0, y_max + 1.0)
     ax.set_aspect("equal")
@@ -65,6 +97,7 @@ def animate_path(
     title: str = "",
     save_path: str | FsPath | None = None,
     show: bool = True,
+    overlay: DynamicOverlay | None = None,
 ) -> FuncAnimation:
     """Animate the vehicle following ``path`` (each PathPoint is one frame).
 
@@ -72,10 +105,30 @@ def animate_path(
     driven trajectory. The vehicle turns red on collision.
     """
     fig, ax = plt.subplots(figsize=(10, 6))
-    draw_env(ax, env)
-    if reference:
+    overlay = overlay or DynamicOverlay()
+    dyn_ids = {id(poly) for _, poly in overlay.obstacles}
+    initial_goal = overlay.goals[0][1] if overlay.goals else None
+    draw_env(ax, env, show_start_goal=not overlay.goals, skip_obstacles=dyn_ids, goal=initial_goal)
+
+    dyn_patches = []
+    for frame, poly in overlay.obstacles:
+        patch = _patch(poly, facecolor="tab:red", edgecolor="darkred", alpha=0.8, visible=False)
+        ax.add_patch(patch)
+        dyn_patches.append((frame, patch))
+    goal_patch = None
+    if overlay.goals:
+        ax.add_patch(_patch(vehicle_polygon(env.start, env.params), fill=False,
+                            edgecolor="0.4", linestyle=":", linewidth=1.2))
+        goal_patch = _patch(vehicle_polygon(initial_goal, env.params), fill=False,
+                            edgecolor="green", linestyle="--", linewidth=1.5)
+        ax.add_patch(goal_patch)
+
+    ref_line = None
+    if reference and not overlay.references:
         ax.plot([p[0] for p in reference], [p[1] for p in reference], "k--", lw=1.0,
                 alpha=0.6, label="reference")
+    if overlay.references:
+        ref_line, = ax.plot([], [], "k--", lw=1.0, alpha=0.6, label="reference (active)")
 
     trail, = ax.plot([], [], "-", color=FORWARD_COLOR, lw=1.5, label="driven (rear axle)")
     body = _patch(vehicle_polygon(env.start, env.params), facecolor=FORWARD_COLOR,
@@ -92,6 +145,15 @@ def animate_path(
     ys: list[float] = []
 
     def update(i: int):
+        for frame, patch in dyn_patches:
+            patch.set_visible(i >= frame)
+        if goal_patch is not None:
+            g = _active(overlay.goals, i)
+            goal_patch.set_xy(list(vehicle_polygon(g, env.params).exterior.coords))
+        if ref_line is not None:
+            ref = _active(overlay.references, i)
+            if ref:
+                ref_line.set_data([p[0] for p in ref], [p[1] for p in ref])
         x, y, yaw, direction = path[i]
         state = (x, y, yaw)
         xs.append(x)

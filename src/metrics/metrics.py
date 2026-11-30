@@ -25,6 +25,8 @@ class RunMetrics:
     min_clearance_m: float | None = None
     planning_time_ms: float | None = None
     rms_tracking_error_m: float | None = None
+    n_replans: int | None = None  # dynamic scenarios (ExecutionResult.n_replans)
+    replanning_time_ms: float | None = None  # total planning time of re-plans
     failure_reason: str = ""  # e.g. "no_path", "timeout", "collision", "goal_not_reached"
 
     def to_dict(self) -> dict:
