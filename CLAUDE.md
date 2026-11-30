@@ -83,7 +83,13 @@ Kod repo kökünden çalıştırılır: `pytest`, `python simulation/run_demo.py
 | **C** | Simülasyon/ortam/araç modeli + Pure Pursuit + `run_experiments.py` | `src/environment/`, `src/vehicle/`, `src/control/pure_pursuit.py`, `src/metrics/`, `simulation/run_experiments.py` |
 | **D** | TODO (ekip kararı). Öneri: metrikler (`src/metrics/`) + başarısızlık analizi + README/demo videosu; C'nin yükünü hafifletir | TODO |
 
-RRT\* Reeds–Shepp'e bağımlıdır. Kişi A, `reeds_shepp_path` / `reeds_shepp_length`'i ilk birkaç gün içinde birleştirmelidir.
+RRT\* Reeds–Shepp'e bağımlıdır. Reeds–Shepp API'si (`src/planners/reeds_shepp.py`, tamamlandı):
+
+- `reeds_shepp_length(start, goal, max_curvature) -> float`: en kısa RS uzunluğu (m), örnekleme yapmaz, hızlıdır (heuristic / RRT\* maliyeti).
+- `reeds_shepp_path(start, goal, max_curvature, step_size=0.1) -> Path | None`: en kısa yol, örneklenmiş (RRT\* steer).
+- `all_reeds_shepp_paths(...) -> list[RSPath]`: tüm adaylar, kısadan uzuna sıralı. `sample_rs_path(rs, start, max_curvature, step_size)` ile `Path`'e çevrilir.
+- `first_collision_free_path(start, goal, env, max_curvature)`: çarpışmasız ilk aday (analitik genişleme).
+- `max_curvature` her zaman `params.max_curvature`'dan alınır. RS fonksiyonları engelleri **kontrol etmez**.
 
 ## Takvim
 
