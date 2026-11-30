@@ -1,0 +1,91 @@
+# CLAUDE.md — Proje rehberi (ekip ve AI asistanları için)
+
+## Proje özeti
+
+**Autonomous Parking with Nonholonomic Motion Planning** (Konu No: 12, Autonomous Driving & Optimal Control). 3 kişilik üniversite ekibi projesi. Teslim: **~18 Aralık 2026**.
+
+Otonom bir araç, park etmiş araçlar ve dar alanlar arasında kendisine ayrılan park boşluğuna çarpışmasız yerleşmelidir. Araç nonholonomiktir: yana kayamaz, minimum dönüş yarıçapı vardır ve ileri–geri manevra gerekebilir. Beklenen çıktılar:
+
+- 2B sanal park alanında başlangıçtan hedef park pozuna çarpışmasız ulaşmanın animasyonu
+- Planlanan yolun kinematik bisiklet modeli üzerinde kontrolcüyle gerçekten sürülmesi
+- Hybrid A\* (Reeds–Shepp analitik genişlemeli) ve RRT\* (Reeds–Shepp steering) karşılaştırması
+- Park geometrisi ve hedef değişiminin etkisi; basit dinamik durum (yeni engel / hedef kayması → yeniden planlama)
+- Başarısızlık durumlarının bilimsel analizi
+- Metrikler: başarı oranı, son konum hatası (m), yönelim hatası (°), vites değişim sayısı, yol uzunluğu, min. engel mesafesi, planlama süresi (ms), RMS takip hatası
+
+## Teknik kararlar (değiştirilmez)
+
+- Python 3.11, saf Python 2B simülatör (Matplotlib animasyon). **ROS / Gazebo / CARLA yok.**
+- Kütüphaneler: numpy, scipy, matplotlib, shapely, pyyaml, pandas, tqdm, pytest, pillow. Yeni bağımlılık için ekip onayı gerekir.
+- Araç: kinematik bisiklet modeli, **arka aks referanslı**. L = 2.7 m, uzunluk 4.5 m, genişlik 1.8 m, arka çıkıntı 0.9 m, maks. direksiyon 35° (R_min ≈ 3.86 m). Tüm parametreler yalnızca `src/vehicle/params.py` içindedir (`DEFAULT_PARAMS`). Sayıları koda gömmeyin.
+- Kontrolcü: Pure Pursuit. Path ileri/geri segmentlere bölünür; vites değişiminde araç durur, sonra yön değiştirir.
+- Referans implementasyon: PythonRobotics (AtsushiSakai, MIT). Uyarlanan her dosyanın başına kaynak dosya, lisans ve değişiklikler yazılır (stub'larda şablon var). Ayrıca README bölüm 06'daki tabloya eklenir.
+- Windows + Linux karışık ekip: dosya yolları için **her zaman `pathlib`** kullanılır; mutlak/kişisel yol yazılmaz (`src/common/utils.py` içindeki `REPO_ROOT`, `SCENARIO_DIR`, `RESULTS_DIR` kullanılır).
+- Rastgelelik içeren her şey `seed` parametresi alır (`src/common/utils.set_seed`).
+- Birimler SI'dır (m, s, rad). **YAML senaryolarında yaw derece** cinsindendir ve yüklenirken radyana çevrilir.
+
+## Ortak arayüz (`src/common/types.py`)
+
+```python
+State = tuple[float, float, float]          # (x [m], y [m], yaw [rad])  arka aks
+PathPoint = tuple[float, float, float, int] # (x, y, yaw, direction)  +1 ileri, -1 geri
+Path = list[PathPoint]
+
+class Planner(Protocol):
+    def plan(self, start: State, goal: State, env: "ParkingEnv") -> Path | None: ...
+
+class ParkingEnv:                            # src/environment/parking_env.py
+    def is_collision(self, state: State) -> bool: ...   # shapely footprint + workspace bounds
+    def min_clearance(self, state: State) -> float: ...
+
+class Controller(Protocol):
+    def step(self, state: State, ref: Path, dt: float) -> tuple[float, float]: ...  # (v, steer)
+```
+
+`ParkingEnv` ek olarak şunları sunar: `from_scenario(name)`, `footprint(state)`, `is_path_collision_free(path)`, `add_obstacle(polygon)`, `set_goal(state)`, `start`, `goal`, `spot`, `bounds`, `params`.
+
+Planlayıcıların döndürdüğü Path **sık örneklenmiş** (≈0.1 m) olmalı ve başarısızlıkta `None` dönmelidir (istisna fırlatılmaz).
+
+## Klasör yapısı
+
+```
+src/common/        types.py (ortak arayüz), utils.py (seed, yollar, wrap_angle)
+src/vehicle/       params.py, bicycle_model.py (step), footprint.py      [çalışıyor]
+src/environment/   parking_env.py                                          [çalışıyor]
+src/visualization/ animator.py (draw_env, animate_path)                    [çalışıyor]
+src/planners/      reeds_shepp.py, hybrid_astar.py, rrt_star.py            [stub]
+src/optimization/  smoothing.py                                            [stub]
+src/control/       pure_pursuit.py                                         [stub]
+src/metrics/       metrics.py (RunMetrics)                                 [stub]
+simulation/        run_demo.py, scenarios/*.yaml (parallel/perpendicular × easy/medium/hard)
+tests/             pytest testleri (pyproject.toml repo kökünü pythonpath'e ekler)
+results/ docs/ assets/ references/ cv/
+```
+
+Kod repo kökünden çalıştırılır: `pytest`, `python simulation/run_demo.py --scenario parallel_easy [--planner hybrid_astar|rrt_star]`.
+
+## Kurallar
+
+- Kod tanımlayıcıları ve docstring'ler **İngilizce**; README ve `docs/` **Türkçe**.
+- `main`'e doğrudan commit yok. Her iş `feature/<konu>` branch'inde yapılır ve PR ile birleşir.
+- Ortak arayüz (`src/common/types.py`) ekip onayı olmadan değiştirilmez.
+- Her anlamlı adımdan sonra README bölüm 09'daki ilerleme günlüğüne satır eklenmesi önerilir (Tarih | Yapılan çalışma | Mevcut durum / Sorun | Sonraki adım).
+- Zaman metrikleri (planlama süresi vb.) **tek bir bilgisayarda** ölçülür.
+- Yeni özellik eklerken ilgili pytest testini de ekleyin. PR'dan önce `pytest` geçmelidir.
+- Büyük video dosyaları commit edilmez (`.gitignore`). GIF'ler küçük tutulur.
+
+## Görev dağılımı
+
+| Kişi | Sorumluluk | İlgili dosyalar |
+|---|---|---|
+| **A** | Reeds–Shepp + Hybrid A\* + dinamik yeniden planlama | `src/planners/reeds_shepp.py`, `src/planners/hybrid_astar.py`, yeniden planlama döngüsü |
+| **B** | RRT\* + smoothing + sonuç grafikleri ve karşılaştırma analizi | `src/planners/rrt_star.py`, `src/optimization/smoothing.py`, `results/` grafikleri |
+| **C** | Simülasyon/ortam/araç modeli + Pure Pursuit + `run_experiments.py` | `src/environment/`, `src/vehicle/`, `src/control/pure_pursuit.py`, `src/metrics/`, `simulation/run_experiments.py` |
+
+RRT\* Reeds–Shepp'e bağımlıdır. Kişi A, `reeds_shepp_path` / `reeds_shepp_length`'i ilk birkaç gün içinde birleştirmelidir.
+
+## Takvim
+
+- **1. hafta (30 Kas – 6 Ara):** altyapı + planlayıcıların çalışması; **6 Ara birleştirme**.
+- **2. hafta (7 – 13 Ara):** kontrolcü + deneyler (2 park tipi × 3 zorluk × 2 planlayıcı × 20 rastgele başlangıç).
+- **3. hafta (14 – 18 Ara):** başarısızlık analizi + README + demo.

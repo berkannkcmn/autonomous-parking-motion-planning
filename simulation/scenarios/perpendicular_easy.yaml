@@ -1,0 +1,18 @@
+# Perpendicular (reverse-in) parking, easy: stall width = 1.6 x vehicle width (2.88 m),
+# aisle width = 7.0 m. Units: metres; yaw in DEGREES. Poses refer to the REAR AXLE.
+# Back wall = lower bound (y = 0), opposite wall = upper bound (y = 12.0).
+name: perpendicular_easy
+type: perpendicular
+difficulty: easy
+gap_ratio: 1.6            # stall width / vehicle width
+aisle_width: 7.0
+bounds: [0.0, 0.0, 30.0, 12.0]
+safety_margin: 0.0
+spot: {center: [14.44, 2.5], yaw: 90.0, length: 5.0, width: 2.88}
+obstacles:
+  - {type: car, center: [8.68, 2.5, 90.0]}
+  - {type: car, center: [11.56, 2.5, 90.0]}
+  - {type: car, center: [17.32, 2.5, 90.0]}
+  - {type: car, center: [20.2, 2.5, 90.0]}
+start: [4.0, 8.5, 0.0]
+goal: [14.44, 1.15, 90.0]
