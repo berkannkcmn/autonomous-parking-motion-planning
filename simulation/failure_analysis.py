@@ -222,6 +222,7 @@ ABLATIONS = {
     "0.5 m primitive": {"step_length": 0.5, "xy_resolution": 0.25, "yaw_resolution": math.radians(5.0)},
     "salt RS uzunluğu heuristic": {"cost_aware_rs_heuristic": False},
     "ilk çözümde dur": {"continue_after_solution": False},
+    "mesafe cezası yok": {"clearance_cost": 0.0},
 }
 
 

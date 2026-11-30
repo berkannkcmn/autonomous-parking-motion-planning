@@ -103,3 +103,23 @@ def test_returns_none_for_colliding_goal():
     bad_goal = (9.75 - DEFAULT_PARAMS.center_offset, 1.25, 0.0)  # inside a parked car
     assert planner.plan(env.start, bad_goal, env) is None
     assert planner.last_stats.failure_reason == "goal_in_collision"
+
+
+def test_clearance_cost_keeps_paths_away_from_obstacles():
+    env = ParkingEnv.from_scenario("parallel_easy")
+    without = HybridAStarPlanner(HybridAStarConfig(clearance_cost=0.0)).plan(env.start, env.goal, env)
+    with_cost = HybridAStarPlanner().plan(env.start, env.goal, env)  # default: clearance cost on
+    clr = lambda p: min(env.min_clearance(q[:3]) for q in p)  # noqa: E731
+    assert clr(without) < 0.05  # hugs the parked car without the term
+    assert clr(with_cost) > 0.2
+    assert env.is_path_collision_free(with_cost)
+    assert_path_consistent(with_cost)
+
+
+def test_clearance_penalty_rate():
+    planner = HybridAStarPlanner(HybridAStarConfig(clearance_cost=10.0, clearance_safe_dist=0.4))
+    assert planner._clearance_penalty_rate(0.0) == pytest.approx(10.0)
+    assert planner._clearance_penalty_rate(0.2) == pytest.approx(2.5)
+    assert planner._clearance_penalty_rate(0.4) == 0.0
+    assert planner._clearance_penalty_rate(1.0) == 0.0
+    assert HybridAStarPlanner(HybridAStarConfig(clearance_cost=0.0))._clearance_penalty_rate(0.0) == 0.0
