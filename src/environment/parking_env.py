@@ -21,6 +21,8 @@ import math
 from dataclasses import dataclass
 from pathlib import Path as FsPath
 
+import numpy as np
+import shapely
 import yaml
 from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
@@ -148,6 +150,47 @@ class ParkingEnv:
         self._prepared_obstacles = prep(self._obstacle_union)
         self._prepared_workspace = prep(self._workspace)
         self._walls = self._workspace.exterior
+        self._clearance_grid: np.ndarray | None = None  # built lazily (see _fast_free)
+
+    # ------------------------------------------------- fast collision pre-check
+    # The footprint is covered by N circles. A precomputed clearance grid gives a lower
+    # bound of the distance from any point to the nearest obstacle/wall. If every circle
+    # is clear, the footprint is certainly collision free; otherwise the exact shapely
+    # test decides. Results are therefore identical to the exact test, only faster.
+    CLEARANCE_GRID_RES = 0.05  # [m]
+    N_CIRCLES = 4
+
+    def _build_clearance_grid(self) -> None:
+        res = self.CLEARANCE_GRID_RES
+        x_min, y_min, x_max, y_max = self.bounds
+        nx = int(math.ceil((x_max - x_min) / res)) + 1
+        ny = int(math.ceil((y_max - y_min) / res)) + 1
+        gx, gy = np.meshgrid(x_min + np.arange(nx) * res, y_min + np.arange(ny) * res, indexing="ij")
+        d = self.point_clearance(gx.ravel(), gy.ravel()).reshape(nx, ny)
+        # nearest-cell lookup is off by at most res/sqrt(2); distance is 1-Lipschitz
+        self._clearance_grid = d - res / math.sqrt(2.0)
+
+    def _fast_free(self, state: State) -> bool:
+        if self._clearance_grid is None:
+            self._build_clearance_grid()
+        grid = self._clearance_grid
+        p = self.params
+        m = self.safety_margin
+        length = p.length + 2.0 * m  # circles must cover the INFLATED (square-cornered) footprint
+        seg = length / self.N_CIRCLES
+        radius = math.hypot(p.width / 2.0 + m, seg / 2.0)
+        x, y, yaw = state
+        c, s = math.cos(yaw), math.sin(yaw)
+        res = self.CLEARANCE_GRID_RES
+        x_min, y_min = self.bounds[0], self.bounds[1]
+        nx, ny = grid.shape
+        for k in range(self.N_CIRCLES):
+            off = p.center_offset - length / 2.0 + seg * (k + 0.5)
+            i = int(round((x + off * c - x_min) / res))
+            j = int(round((y + off * s - y_min) / res))
+            if not (0 <= i < nx and 0 <= j < ny) or grid[i, j] <= radius:
+                return False
+        return True
 
     # ------------------------------------------------------------- queries
     def footprint(self, state: State) -> Polygon:
@@ -155,6 +198,8 @@ class ParkingEnv:
 
     def is_collision(self, state: State) -> bool:
         """True if the (inflated) footprint hits an obstacle or leaves the workspace."""
+        if self._fast_free(state):
+            return False
         fp = self.footprint(state)
         if not self._prepared_workspace.contains(fp):
             return True
@@ -171,6 +216,20 @@ class ParkingEnv:
         d_wall = fp.distance(self._walls)
         d_obs = fp.distance(self._obstacle_union) if self.obstacles else math.inf
         return float(min(d_wall, d_obs))
+
+    def point_clearance(self, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+        """Vectorised distance [m] from points to the nearest obstacle or wall.
+
+        Points inside an obstacle or outside the workspace get 0. Used e.g. to build
+        grid-based heuristics.
+        """
+        pts = shapely.points(np.asarray(xs, dtype=float), np.asarray(ys, dtype=float))
+        d = shapely.distance(pts, self._walls)
+        if self.obstacles:
+            d = np.minimum(d, shapely.distance(pts, self._obstacle_union))
+        inside_ws = shapely.contains_xy(self._workspace, xs, ys)
+        d = np.where(inside_ws, d, 0.0)
+        return d
 
     def is_path_collision_free(self, path: Path) -> bool:
         """Check every pose of a discretised path (planners should sample densely, e.g. 0.1 m)."""
