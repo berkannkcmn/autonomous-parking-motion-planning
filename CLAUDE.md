@@ -94,6 +94,8 @@ Hybrid A\* (`src/planners/hybrid_astar.py`, tamamlandı): `HybridAStarPlanner(co
 
 Dinamik yeniden planlama (`src/planners/replanning.py`, tamamlandı): `ReplanningExecutor(planner, controller=None, config=ExecutorConfig()).run(env, events)` → `ExecutionResult`. Senaryolar `simulation/scenarios/dynamic/*.yaml` (`events:` bölümü), yükleme `load_dynamic_scenario("dynamic/<ad>")`. Olay zamanı **sürüş zamanıdır** (planlama beklemesi hariç). Kontrolcü verilirse her yeni referansta `controller.reset()` çağrılır (varsa) ve her adımda `controller.step(state, ref, dt)` kullanılır. `env`, olaylar tarafından değiştirilir; her koşu için senaryoyu yeniden yükleyin.
 
+Başarısızlık analizi: `python simulation/failure_analysis.py {gap-sweep|aisle-sweep|obstacle-map|ablation|resolution|plot|all} [--planner rrt_star] [--margin 0.1]`. Çıktılar `results/failure_analysis/`, yorum `docs/basarisizlik_analizi.md`. Parametrik senaryolar: `src/environment/scenario_builder.py` (`parallel_scenario(gap_ratio)`, `perpendicular_scenario(stall_ratio, aisle_width)`). Süre karşılaştırmalarında tek ölçüm değil medyan kullanın (`--repeats`).
+
 `ParkingEnv` ek metotları: `point_clearance(xs, ys)` (vektörel nokta–engel mesafesi). `is_collision` içinde kesin sonucu değiştirmeyen hızlı bir ön kontrol var (mesafe ızgarası + 4 daire); `add_obstacle` ızgarayı geçersiz kılar.
 - `max_curvature` her zaman `params.max_curvature`'dan alınır. RS fonksiyonları engelleri **kontrol etmez**.
 

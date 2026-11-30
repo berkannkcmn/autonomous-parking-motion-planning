@@ -11,7 +11,12 @@ as soon as a collision-free Reeds-Shepp curve connects a node to the goal
 Cost of a primitive (see README §3.4):
     length * (back_cost if reverse else 1)
     + switch_back_cost  if direction differs from the parent primitive
-    + steer_cost * |steer| + steer_change_cost * |steer - parent_steer|
+    + steer_cost * |steer| * length + steer_change_cost * |steer - parent_steer|
+
+The steering term is per METRE, so the cost of a path does not depend on the primitive
+length (an earlier per-primitive version made 0.2 m primitives pay 2.5x the steering
+cost of 0.5 m primitives for the same path). The analytic RS tail is costed with the
+same terms (curved segments steer at +-max_steer, steering changes at segment joins).
 
 Search direction: by default the search runs from the GOAL to the START and the result
 is reversed (driving direction flipped). The tight end of a parking problem is the slot;
@@ -200,36 +205,29 @@ class HybridAStarPlanner:
         c = cfg.step_length * (cfg.back_cost if direction == self._penalised_dir else 1.0)
         if parent.direction != 0 and parent.direction != direction:
             c += cfg.switch_back_cost
-        c += cfg.steer_cost * abs(steer)
+        c += cfg.steer_cost * abs(steer) * cfg.step_length
         c += cfg.steer_change_cost * abs(steer - parent.steer)
         return c
 
-    def _rs_cost(self, path: Path, parent: _Node) -> float:
-        """Cost of an analytic-expansion RS path, using the same cost terms as primitives."""
-        cfg = self.config
-        cost = 0.0
-        prev_dir = parent.direction
-        for a, b in zip(path, path[1:]):
-            ds = math.hypot(b[0] - a[0], b[1] - a[1])
-            d = b[3]
-            cost += ds * (cfg.back_cost if d == self._penalised_dir else 1.0)
-            if prev_dir != 0 and d != prev_dir:
-                cost += cfg.switch_back_cost
-            prev_dir = d
-        return cost
-
     def _rs_candidate_cost(self, rs: RSPath, parent: _Node) -> float:
-        """Analytic cost of an RS candidate (same terms as ``_rs_cost``, without sampling)."""
+        """Cost of an RS candidate with the same terms as the primitives (no sampling)."""
         cfg = self.config
         radius = 1.0 / self.params.max_curvature
+        max_steer = self.params.max_steer
+        steer_of = {"L": max_steer, "S": 0.0, "R": -max_steer}
         cost = 0.0
         prev_dir = parent.direction
-        for seg in rs.lengths:
+        prev_steer = parent.steer
+        for kind, seg in zip(rs.types, rs.lengths):
             d = 1 if seg > 0 else -1
-            cost += abs(seg) * radius * (cfg.back_cost if d == self._penalised_dir else 1.0)
+            length = abs(seg) * radius
+            steer = steer_of[kind]
+            cost += length * (cfg.back_cost if d == self._penalised_dir else 1.0)
             if prev_dir != 0 and d != prev_dir:
                 cost += cfg.switch_back_cost
-            prev_dir = d
+            cost += cfg.steer_cost * abs(steer) * length
+            cost += cfg.steer_change_cost * abs(steer - prev_steer)
+            prev_dir, prev_steer = d, steer
         return cost
 
     def _try_analytic(
@@ -309,9 +307,9 @@ class HybridAStarPlanner:
         kappa = self.params.max_curvature
         h2d = _GridHeuristic(env, goal, cfg.xy_resolution, inflation=self.params.width / 2.0)
 
-        def heuristic(pose: State, direction: int = 0) -> float:
+        def heuristic(pose: State, direction: int = 0, steer: float = 0.0) -> float:
             if cfg.cost_aware_rs_heuristic:
-                probe = _Node(pose, direction, 0.0, 0.0, -1)
+                probe = _Node(pose, direction, steer, 0.0, -1)
                 cands = all_reeds_shepp_paths(pose, goal, kappa)
                 h_rs = min((self._rs_candidate_cost(rs, probe) for rs in cands), default=math.inf)
             else:
@@ -378,7 +376,7 @@ class HybridAStarPlanner:
                     continue
                 best_g[child_key] = g
                 nodes.append(_Node(pose, direction, steer, g, idx, samples))
-                heapq.heappush(open_heap, (g + heuristic(pose, direction), len(nodes) - 1))
+                heapq.heappush(open_heap, (g + heuristic(pose, direction, steer), len(nodes) - 1))
 
         return finish("exhausted")
 
