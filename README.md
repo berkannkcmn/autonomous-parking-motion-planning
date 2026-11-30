@@ -181,8 +181,18 @@ Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayı
 
 ### 3.7 Dinamik durum ve yeniden planlama
 
-- **Yeni engel:** Takip sırasında ortama engel eklenir (`ParkingEnv.add_obstacle`). Kalan yol çarpışmalı hale gelirse mevcut pozdan yeniden planlanır.
-- **Hedef kayması:** Hedef poz değiştirilir (`ParkingEnv.set_goal`) ve yeniden planlama tetiklenir.
+Uygulama: `src/planners/replanning.py` (`ReplanningExecutor`). Olaylar senaryo YAML'ının `events:` bölümünde tanımlanır ve **sürüş zamanına** göre tetiklenir. Sürüş zamanı, planlama beklemeleri hariç tutulan simülasyon saatidir; böylece olayın aracın hangi konumunda tetiklendiği bilgisayarın hızına bağlı olmaz ve deneyler tekrarlanabilir.
+
+| Tetikleyici | Ne zaman yeniden planlanır? |
+|---|---|
+| **Yeni engel** (`type: obstacle`, `box` / `car` / `polygon`) | Yalnızca **kalan yol** artık çarpışmalıysa. Engel aracın üzerine düşerse koşu `obstacle_on_vehicle` ile biter. |
+| **Hedef kayması** (`type: goal_shift`) | Her zaman (eski yol yanlış poza gidiyor) |
+| **Takip hatası** (yalnızca kontrolcü modunda) | Araç referanstan `max_tracking_error` (0.5 m) fazla saparsa |
+
+- Yeniden planlama aracın **mevcut pozundan** yapılır. Planlama süresince araç durur; ölçülen süre simülasyon saatine bekleme olarak eklenir.
+- Kontrolcü yoksa araç planlanan yolu birebir izler ("ideal takip"). Böylece planlama etkileri takip etkilerinden ayrılabilir. Pure Pursuit hazır olunca `--controller pure_pursuit` ile kapalı döngü çalışır.
+- Sonuç (`ExecutionResult`): başarı, başarısızlık nedeni (`initial_plan_failed`, `replan_failed`, `collision`, `obstacle_on_vehicle`, `timeout`, `goal_not_reached`), her yeniden planlamanın zamanı/nedeni/süresi ve planlayıcının kendi hata nedeni (ör. `goal_in_collision`, `exhausted`).
+
 
 ---
 
@@ -320,6 +330,9 @@ goal: [13.35, 1.25, 0.0]
 |---|---|
 | `parallel_easy / medium / hard` | Boşluk = araç boyu × 1.6 / 1.4 / 1.2 (7.2 / 6.3 / 5.4 m) |
 | `perpendicular_easy / medium / hard` | Park yeri genişliği = araç eni × 1.6 / 1.4 / 1.25, koridor 7 / 6 / 5 m, geri geri park |
+| `dynamic/perpendicular_obstacle` | `perpendicular_easy` + 4 s sürüşten sonra dönüş alanında 1 × 1 m engel → yol bloke → yeniden planlama |
+| `dynamic/parallel_goal_shift` | `parallel_medium` + 3 s'de hedef 0.4 m ileri kayar (araç park yerine girerken) |
+| `dynamic/parallel_blocked_slot` | `parallel_easy` + 2 s'de park yerinin içine nesne düşer → **beklenen başarısızlık** (`replan_failed` / `goal_in_collision`) |
 
 **PythonRobotics kullanımı:** Uyarlanan her dosyanın başına kaynak dosya, lisans (MIT, © Atsushi Sakai ve katkıcılar) ve yapılan değişiklikler yazılır. Uyarlanan dosyalar aşağıda listelenir:
 
@@ -376,6 +389,14 @@ python simulation/run_demo.py --scenario parallel_easy --save results/demo.gif -
 
 `--planner` seçenekleri: `none`, `hybrid_astar`, `rrt_star`, `reeds_shepp` (taban çizgisi: aramasız tek RS eğrisi; mevcut senaryoların hiçbirinde çarpışmasız tek eğri yok, bu beklenen bir sonuç). Planlayıcı henüz yazılmamışsa demo aracı sabit bir `(v, steer)` komutuyla sürer. Kontrolcü henüz yazılmamışsa planlanan yolu doğrudan oynatır.
 
+Dinamik senaryolar (yeni engel / hedef kayması, yeniden planlama):
+
+```bash
+python simulation/run_dynamic_demo.py --scenario dynamic/perpendicular_obstacle
+python simulation/run_dynamic_demo.py --scenario dynamic/parallel_goal_shift
+python simulation/run_dynamic_demo.py --scenario dynamic/parallel_blocked_slot   # beklenen başarısızlık
+```
+
 Deney betiği `simulation/run_experiments.py`: **TODO** (Kişi C).
 
 ---
@@ -401,7 +422,7 @@ Deney betiği `simulation/run_experiments.py`: **TODO** (Kişi C).
 Ek deneyler:
 
 - **Geometri hassasiyeti:** Boşluk oranı taranarak başarı oranı ve vites değişim sayısı ölçülür (TODO).
-- **Dinamik durum:** Yeni engel ekleme ve hedef kayması → yeniden planlama süresi ve başarısı (TODO).
+- **Dinamik durum:** `simulation/scenarios/dynamic/` altındaki senaryolar; ölçülenler: yeniden planlama sayısı, yeniden planlama süresi (ms), başarı. Engel konumu/zamanı ve hedef kayma miktarı taranarak genişletilebilir (TODO).
 - **Başarısızlık analizi:** Başarısız koşular sınıflandırılır (yol bulunamadı / zaman aşımı / takipte çarpışma / hedefe ulaşamama) ve nedenleri incelenir (TODO).
 
 Zaman metrikleri **tek bir bilgisayarda** ölçülür. Donanım bilgisi: TODO.
@@ -490,6 +511,7 @@ gantt
 | 2026-11-30 | Proje iskeleti kuruldu: klasör yapısı, ortak arayüz, bisiklet modeli, ParkingEnv (YAML + shapely çarpışma), animatör, 6 senaryo, `run_demo.py`, testler, README/CLAUDE.md | Planlayıcılar, smoothing, Pure Pursuit, metrikler henüz stub | Kişi A: Reeds–Shepp; Kişi B: RRT\* iskeleti; Kişi C: Pure Pursuit + `run_experiments.py` |
 | 2026-11-30 | Reeds–Shepp tamamlandı (18 kelime tipi / 48 aday, uç nokta doğrulamalı), `ReedsSheppPlanner` taban çizgisi, 19 test (simetri ve üçgen eşitsizliği dahil) | En kısa RS eğrisi 6 senaryonun hepsinde park etmiş araçlara çarpıyor (beklenen); `reeds_shepp_length` ≈ 48 µs/çağrı | Kişi A: Hybrid A\* (analitik genişleme için `first_collision_free_path` hazır) |
 | 2026-11-30 | Hybrid A\* tamamlandı: hedeften arama, maliyet-duyarlı RS heuristic'i, analitik genişleme, optimuma kadar devam; `ParkingEnv`'e mesafe ızgaralı hızlı ön kontrol | 6/6 senaryo çözülüyor (paralel ~0.1 s, dik ≤ 2.7 s). İlk sürüm `parallel_hard`'da zaman aşımına düşüyordu, hedeften arama ile çözüldü. Büyük dolambaçlı açık alanlarda yavaş (~7 s) | Dinamik yeniden planlama (yeni engel / hedef kayması); Pure Pursuit gelince uçtan uca deneme |
+| 2026-11-30 | Dinamik yeniden planlama: `ReplanningExecutor` (yeni engel / hedef kayması / takip hatası tetikleyicileri), YAML `events:`, 3 dinamik senaryo, animasyonda beliren engeller ve değişen referans, `run_dynamic_demo.py`, 10 test | Olaylar ilk sürümde planlama süresini içeren saate bağlıydı ve tekrarlanabilir değildi; sürüş zamanına taşındı. Kontrolcü modu sahte bir kontrolcüyle test edildi, Pure Pursuit ile henüz denenmedi | Pure Pursuit gelince kapalı döngü deneme; başarısızlık analizi için engel konumu taraması |
 
 ---
 
