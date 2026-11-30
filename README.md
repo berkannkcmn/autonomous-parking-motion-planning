@@ -131,7 +131,7 @@ Tüm parametreler tek bir dosyadadır: `src/vehicle/params.py`.
 - `min_clearance`: ayak izinin en yakın engele / duvara olan mesafesi (m); çarpışmada 0.
 - **Güvenlik payı:** ayak izi `safety_margin` kadar büyütülebilir.
 - **Sürekli kontrol:** planlayıcılar yolu sık örnekler (ör. 0.1 m) ve her pozu kontrol eder. Böylece köşe kesme ve "tünelleme" engellenir.
-- Gerekirse hız için daire ayrıştırma veya mesafe haritası (EDT) eklenebilir (TODO, ihtiyaç olursa).
+- **Hızlı ön kontrol:** Araç 4 daireyle örtülür. Engellere olan mesafe 0.05 m'lik bir ızgarada bir kez hesaplanır. Tüm daireler net biçimde serbestse sonuç "çarpışma yok" olur, aksi halde kesin shapely testi karar verir. Sonuç kesin testle birebir aynıdır (testle doğrulanır), açık alanda ~2–3 kat hızlıdır.
 
 ### 3.4 Planlama algoritmaları
 
@@ -152,8 +152,20 @@ Burada $w_{dir}$ geri gitmeye ek ceza katsayısı, $N_{switch}$ vites değişim 
 
 **Heuristic:** $h = \max\big(h_{RS}(q, q_{goal}),\ h_{2D}(q)\big)$
 
-- $h_{RS}$: engelleri yok sayan, kinematik kısıtlara uyan Reeds–Shepp mesafesi.
-- $h_{2D}$: kinematik kısıtları yok sayan, engelleri dikkate alan 2B Dijkstra mesafesi.
+- $h_{RS}$: engelleri yok sayan, kinematik kısıtlara uyan en ucuz Reeds–Shepp adayının **bizim maliyet fonksiyonumuzla** hesaplanan maliyeti (geri çarpanı ve vites cezası dahil). Bu, salt RS uzunluğundan çok daha sıkı bir tahmindir ama kesin olarak kabul edilebilir (admissible) değildir.
+- $h_{2D}$: kinematik kısıtları yok sayan, engelleri (yarım araç eni kadar şişirilmiş) dikkate alan 2B Dijkstra mesafesi.
+
+**Uygulama ayrıntıları** (`src/planners/hybrid_astar.py`, varsayılanlar `HybridAStarConfig` içinde):
+
+| Ayar | Değer | Gerekçe |
+|---|---|---|
+| Izgara | 0.1 m × 0.1 m × 2.5° | Dar park yerlerinde düğümlerin ayrışması için |
+| Primitive | 0.2 m yay, 5 direksiyon × ileri/geri | `parallel_hard`'da araç boşluk içinde yalnızca birkaç desimetre hareket edebiliyor; 0.5 m'lik primitive'ler hiç sığmıyor |
+| Arama yönü | **Hedeften başlangıca**, sonra yol ters çevrilir | Sıkışık uç park yeridir. Oradan çıkıp açık alandaki başlangıca RS ile bağlanmak kolaydır (`parallel_hard`: hedeften 0.1 s, başlangıçtan zaman aşımı). Kinematik model zamanda tersinir olduğundan geçerlidir. |
+| Analitik genişleme | Her 5 genişlemede bir, 48 RS adayı maliyet sırasıyla | Çarpışmasız en ucuz aday kabul edilir |
+| Sonlandırma | İlk çözümden sonra açık listede daha ucuz düğüm kalmayana kadar devam | Dik parkta maliyeti ~%30 azaltır (2 → 1 vites değişimi) |
+
+Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayısı, süre, maliyet ve başarısızlık nedenini tutar (deney ve başarısızlık analizi için).
 
 ### 3.5 Yol düzeltme (smoothing) ve hız profili
 
@@ -314,7 +326,7 @@ goal: [13.35, 1.25, 0.0]
 | Bizim dosya | Kaynak (PythonRobotics) | Durum |
 |---|---|---|
 | `src/planners/reeds_shepp.py` | — (PythonRobotics'ten **uyarlanmadı**; formüller Reeds & Shepp 1990 §8, simetri yapısı OMPL `ReedsSheppStateSpace` formülasyonu, BSD-3) | Tamamlandı |
-| `src/planners/hybrid_astar.py` | `PathPlanning/HybridAStar/` | TODO |
+| `src/planners/hybrid_astar.py` | — (PythonRobotics'ten **uyarlanmadı**; Dolgov vd. 2010 makalesinden yazıldı) | Tamamlandı |
 | `src/planners/rrt_star.py` | `PathPlanning/RRTStarReedsShepp/` | TODO |
 | `src/control/pure_pursuit.py` | `PathTracking/pure_pursuit/` | TODO |
 
@@ -477,6 +489,7 @@ gantt
 |---|---|---|---|
 | 2026-11-30 | Proje iskeleti kuruldu: klasör yapısı, ortak arayüz, bisiklet modeli, ParkingEnv (YAML + shapely çarpışma), animatör, 6 senaryo, `run_demo.py`, testler, README/CLAUDE.md | Planlayıcılar, smoothing, Pure Pursuit, metrikler henüz stub | Kişi A: Reeds–Shepp; Kişi B: RRT\* iskeleti; Kişi C: Pure Pursuit + `run_experiments.py` |
 | 2026-11-30 | Reeds–Shepp tamamlandı (18 kelime tipi / 48 aday, uç nokta doğrulamalı), `ReedsSheppPlanner` taban çizgisi, 19 test (simetri ve üçgen eşitsizliği dahil) | En kısa RS eğrisi 6 senaryonun hepsinde park etmiş araçlara çarpıyor (beklenen); `reeds_shepp_length` ≈ 48 µs/çağrı | Kişi A: Hybrid A\* (analitik genişleme için `first_collision_free_path` hazır) |
+| 2026-11-30 | Hybrid A\* tamamlandı: hedeften arama, maliyet-duyarlı RS heuristic'i, analitik genişleme, optimuma kadar devam; `ParkingEnv`'e mesafe ızgaralı hızlı ön kontrol | 6/6 senaryo çözülüyor (paralel ~0.1 s, dik ≤ 2.7 s). İlk sürüm `parallel_hard`'da zaman aşımına düşüyordu, hedeften arama ile çözüldü. Büyük dolambaçlı açık alanlarda yavaş (~7 s) | Dinamik yeniden planlama (yeni engel / hedef kayması); Pure Pursuit gelince uçtan uca deneme |
 
 ---
 

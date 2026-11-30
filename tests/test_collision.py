@@ -95,3 +95,22 @@ def test_add_obstacle_at_runtime():
     assert not env.is_collision(state)
     env.add_obstacle(box(3.0, 4.5, 3.5, 5.5))
     assert env.is_collision(state)
+
+
+@pytest.mark.parametrize("name", ["parallel_hard", "perpendicular_hard"])
+def test_fast_precheck_matches_exact_check(name):
+    """The clearance-grid pre-check is only an accelerator: results must equal shapely."""
+    import random
+
+    from src.vehicle.footprint import vehicle_polygon
+
+    env = ParkingEnv.from_scenario(name)
+    rng = random.Random(0)
+    x0, y0, x1, y1 = env.bounds
+    for margin in (0.0, 0.3):
+        env.safety_margin = margin
+        for _ in range(3000):
+            s = (rng.uniform(x0, x1), rng.uniform(y0, y1), rng.uniform(-math.pi, math.pi))
+            fp = vehicle_polygon(s, env.params, margin)
+            exact = (not env._prepared_workspace.contains(fp)) or env._prepared_obstacles.intersects(fp)
+            assert env.is_collision(s) == exact
