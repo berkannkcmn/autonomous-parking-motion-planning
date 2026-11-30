@@ -140,6 +140,7 @@ Tüm parametreler tek bir dosyadadır: `src/vehicle/params.py`.
 | **Reeds–Shepp eğrileri** | Analitik | İleri/geri hareketle iki poz arasındaki en kısa yol (48 kelime ailesi); engelleri yok sayar | Hybrid A\*'da analitik genişleme ve heuristic, RRT\*'da steering fonksiyonu |
 | **Hybrid A\*** | Arama tabanlı | Sürekli durumlarla 3B ızgarada A\*; motion primitive'ler (sol/düz/sağ × ileri/geri) | Planlayıcı 1 |
 | **RRT\*** (Reeds–Shepp steer) | Örnekleme tabanlı | Asimptotik olarak optimal ağaç arama, yeniden bağlama (rewire) | Planlayıcı 2 |
+| **Tek RS eğrisi** | Analitik | RS adaylarını kısadan uzuna dener, çarpışmasız ilkini döndürür | Taban çizgisi (baseline); Hybrid A\*'ın analitik genişleme adımı |
 
 **Hybrid A\* maliyet fonksiyonu:**
 
@@ -312,7 +313,7 @@ goal: [13.35, 1.25, 0.0]
 
 | Bizim dosya | Kaynak (PythonRobotics) | Durum |
 |---|---|---|
-| `src/planners/reeds_shepp.py` | `PathPlanning/ReedsSheppPath/` | TODO |
+| `src/planners/reeds_shepp.py` | — (PythonRobotics'ten **uyarlanmadı**; formüller Reeds & Shepp 1990 §8, simetri yapısı OMPL `ReedsSheppStateSpace` formülasyonu, BSD-3) | Tamamlandı |
 | `src/planners/hybrid_astar.py` | `PathPlanning/HybridAStar/` | TODO |
 | `src/planners/rrt_star.py` | `PathPlanning/RRTStarReedsShepp/` | TODO |
 | `src/control/pure_pursuit.py` | `PathTracking/pure_pursuit/` | TODO |
@@ -361,7 +362,7 @@ python simulation/run_demo.py --scenario parallel_hard --v -1 --steer-deg -30 --
 python simulation/run_demo.py --scenario parallel_easy --save results/demo.gif --no-show
 ```
 
-`--planner` seçenekleri: `none`, `hybrid_astar`, `rrt_star`. Planlayıcı henüz yazılmamışsa demo aracı sabit bir `(v, steer)` komutuyla sürer. Kontrolcü henüz yazılmamışsa planlanan yolu doğrudan oynatır.
+`--planner` seçenekleri: `none`, `hybrid_astar`, `rrt_star`, `reeds_shepp` (taban çizgisi: aramasız tek RS eğrisi; mevcut senaryoların hiçbirinde çarpışmasız tek eğri yok, bu beklenen bir sonuç). Planlayıcı henüz yazılmamışsa demo aracı sabit bir `(v, steer)` komutuyla sürer. Kontrolcü henüz yazılmamışsa planlanan yolu doğrudan oynatır.
 
 Deney betiği `simulation/run_experiments.py`: **TODO** (Kişi C).
 
@@ -475,6 +476,7 @@ gantt
 | Tarih | Yapılan çalışma | Mevcut durum / Sorun | Sonraki adım |
 |---|---|---|---|
 | 2026-11-30 | Proje iskeleti kuruldu: klasör yapısı, ortak arayüz, bisiklet modeli, ParkingEnv (YAML + shapely çarpışma), animatör, 6 senaryo, `run_demo.py`, testler, README/CLAUDE.md | Planlayıcılar, smoothing, Pure Pursuit, metrikler henüz stub | Kişi A: Reeds–Shepp; Kişi B: RRT\* iskeleti; Kişi C: Pure Pursuit + `run_experiments.py` |
+| 2026-11-30 | Reeds–Shepp tamamlandı (18 kelime tipi / 48 aday, uç nokta doğrulamalı), `ReedsSheppPlanner` taban çizgisi, 19 test (simetri ve üçgen eşitsizliği dahil) | En kısa RS eğrisi 6 senaryonun hepsinde park etmiş araçlara çarpıyor (beklenen); `reeds_shepp_length` ≈ 48 µs/çağrı | Kişi A: Hybrid A\* (analitik genişleme için `first_collision_free_path` hazır) |
 
 ---
 
