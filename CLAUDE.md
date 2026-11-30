@@ -2,7 +2,7 @@
 
 ## Proje özeti
 
-**Autonomous Parking with Nonholonomic Motion Planning** (Konu No: 12, Autonomous Driving & Optimal Control). 3 kişilik üniversite ekibi projesi. Teslim: **~18 Aralık 2026**.
+**Autonomous Parking with Nonholonomic Motion Planning** (Konu No: 12, Autonomous Driving & Optimal Control). 4 kişilik üniversite ekibi projesi. Teslim: **~18 Aralık 2026**.
 
 Otonom bir araç, park etmiş araçlar ve dar alanlar arasında kendisine ayrılan park boşluğuna çarpışmasız yerleşmelidir. Araç nonholonomiktir: yana kayamaz, minimum dönüş yarıçapı vardır ve ileri–geri manevra gerekebilir. Beklenen çıktılar:
 
@@ -15,7 +15,7 @@ Otonom bir araç, park etmiş araçlar ve dar alanlar arasında kendisine ayrıl
 
 ## Teknik kararlar (değiştirilmez)
 
-- Python 3.11, saf Python 2B simülatör (Matplotlib animasyon). **ROS / Gazebo / CARLA yok.**
+- Python 3.11+ (`requires-python >= 3.11`; 3.11 veya 3.12), saf Python 2B simülatör (Matplotlib animasyon). **ROS / Gazebo / CARLA yok.**
 - Kütüphaneler: numpy, scipy, matplotlib, shapely, pyyaml, pandas, tqdm, pytest, pillow. Yeni bağımlılık için ekip onayı gerekir.
 - Araç: kinematik bisiklet modeli, **arka aks referanslı**. L = 2.7 m, uzunluk 4.5 m, genişlik 1.8 m, arka çıkıntı 0.9 m, maks. direksiyon 35° (R_min ≈ 3.86 m). Tüm parametreler yalnızca `src/vehicle/params.py` içindedir (`DEFAULT_PARAMS`). Sayıları koda gömmeyin.
 - Kontrolcü: Pure Pursuit. Path ileri/geri segmentlere bölünür; vites değişiminde araç durur, sonra yön değiştirir.
@@ -81,6 +81,7 @@ Kod repo kökünden çalıştırılır: `pytest`, `python simulation/run_demo.py
 | **A** | Reeds–Shepp + Hybrid A\* + dinamik yeniden planlama | `src/planners/reeds_shepp.py`, `src/planners/hybrid_astar.py`, yeniden planlama döngüsü |
 | **B** | RRT\* + smoothing + sonuç grafikleri ve karşılaştırma analizi | `src/planners/rrt_star.py`, `src/optimization/smoothing.py`, `results/` grafikleri |
 | **C** | Simülasyon/ortam/araç modeli + Pure Pursuit + `run_experiments.py` | `src/environment/`, `src/vehicle/`, `src/control/pure_pursuit.py`, `src/metrics/`, `simulation/run_experiments.py` |
+| **D** | TODO (ekip kararı). Öneri: metrikler (`src/metrics/`) + başarısızlık analizi + README/demo videosu; C'nin yükünü hafifletir | TODO |
 
 RRT\* Reeds–Shepp'e bağımlıdır. Kişi A, `reeds_shepp_path` / `reeds_shepp_length`'i ilk birkaç gün içinde birleştirmelidir.
 

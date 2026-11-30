@@ -34,7 +34,7 @@ Otonom bir aracın 2B sanal bir park alanında, başlangıç konumundan hareket 
 | Umut Çalışkan | 032390066 | TODO |
 | Hasan Emre Kartal | 032390081 | TODO |
 
-> **TODO:** Ekip 3 kişi olarak planlandı. Kesin üye listesi ve Kişi A/B/C eşleştirmesi netleştirilecek (görev tanımları için bkz. [CLAUDE.md](CLAUDE.md)).
+> **TODO:** Ekip 4 kişidir. Üyelerin Kişi A/B/C/D rollerine eşleştirilmesi netleştirilecek (görev tanımları için bkz. [CLAUDE.md](CLAUDE.md)).
 
 ---
 
@@ -274,7 +274,7 @@ autonomous-parking-motion-planning/
 
 | Bileşen | Araç / Kütüphane |
 |---|---|
-| Dil | Python 3.11 |
+| Dil | Python 3.11+ (3.11 veya 3.12) |
 | Sayısal hesaplama | NumPy, SciPy |
 | Geometri ve çarpışma | Shapely (≥ 2.0) |
 | Görselleştirme | Matplotlib (animasyon → GIF, Pillow) |
@@ -321,14 +321,14 @@ goal: [13.35, 1.25, 0.0]
 
 ## 07. Kurulum ve projeyi çalıştırma adımları
 
-Gereksinim: **Python 3.11** (3.12 ile de test edildi), Git.
+Gereksinim: **Python 3.11 veya üstü** (3.12.10 ile test edildi), Git. Kurulu sürümü görmek için: Windows'ta `py --list`, Linux/Mac'te `python3 --version`.
 
 ### Windows (PowerShell)
 
 ```powershell
 git clone https://github.com/berkannkcmn/autonomous-parking-motion-planning.git
 cd autonomous-parking-motion-planning
-py -3.11 -m venv .venv
+py -3 -m venv .venv          # veya belirli sürüm: py -3.11 / py -3.12
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
@@ -345,7 +345,7 @@ pip install -r requirements.txt
 ```bash
 git clone https://github.com/berkannkcmn/autonomous-parking-motion-planning.git
 cd autonomous-parking-motion-planning
-python3.11 -m venv .venv
+python3 -m venv .venv        # python3 --version >= 3.11 olmalı
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
