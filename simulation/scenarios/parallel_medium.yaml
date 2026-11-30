@@ -1,0 +1,17 @@
+# Parallel parking, medium: slot length = 1.4 x vehicle length (6.3 m).
+# Units: metres; yaw in DEGREES. Poses (start/goal) refer to the REAR AXLE.
+# Curb = lower workspace bound (y = 0); parked cars are obstacles of vehicle size.
+name: parallel_medium
+type: parallel
+difficulty: medium
+gap_ratio: 1.4            # slot length / vehicle length
+bounds: [0.0, 0.0, 32.0, 9.0] # x_min, y_min, x_max, y_max
+safety_margin: 0.0
+spot: {center: [15.15, 1.25], yaw: 0.0, length: 6.3, width: 2.5}
+obstacles:
+  - {type: car, center: [4.25, 1.25, 0.0]}
+  - {type: car, center: [9.75, 1.25, 0.0]}
+  - {type: car, center: [20.55, 1.25, 0.0]}
+  - {type: car, center: [26.05, 1.25, 0.0]}
+start: [19.3, 4.25, 0.0]
+goal: [13.8, 1.25, 0.0]

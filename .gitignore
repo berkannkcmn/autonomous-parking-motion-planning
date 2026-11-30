@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Large video files (GIFs under results/ may be committed; keep them small)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+
+# Raw experiment dumps (commit only summary CSVs / figures)
+results/raw/
