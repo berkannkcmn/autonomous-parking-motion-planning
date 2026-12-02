@@ -170,12 +170,12 @@ class ParkingEnv:
         # nearest-cell lookup is off by at most res/sqrt(2); distance is 1-Lipschitz
         self._clearance_grid = d - res / math.sqrt(2.0)
 
-    def _fast_free(self, state: State) -> bool:
+    def _fast_free(self, state: State, margin: float) -> bool:
         if self._clearance_grid is None:
             self._build_clearance_grid()
         grid = self._clearance_grid
         p = self.params
-        m = self.safety_margin
+        m = margin
         length = p.length + 2.0 * m  # circles must cover the INFLATED (square-cornered) footprint
         seg = length / self.N_CIRCLES
         radius = math.hypot(p.width / 2.0 + m, seg / 2.0)
@@ -196,11 +196,17 @@ class ParkingEnv:
     def footprint(self, state: State) -> Polygon:
         return vehicle_polygon(state, self.params, self.safety_margin)
 
-    def is_collision(self, state: State) -> bool:
-        """True if the (inflated) footprint hits an obstacle or leaves the workspace."""
-        if self._fast_free(state):
+    def is_collision(self, state: State, margin: float | None = None) -> bool:
+        """True if the (inflated) footprint hits an obstacle or leaves the workspace.
+
+        ``margin`` overrides ``safety_margin`` for this call. Planners use the default
+        (inflated footprint); execution checks a real crash with ``margin=0.0`` -- the
+        safety margin exists to absorb tracking errors.
+        """
+        m = self.safety_margin if margin is None else margin
+        if self._fast_free(state, m):
             return False
-        fp = self.footprint(state)
+        fp = vehicle_polygon(state, self.params, m)
         if not self._prepared_workspace.contains(fp):
             return True
         return bool(self._prepared_obstacles.intersects(fp))
