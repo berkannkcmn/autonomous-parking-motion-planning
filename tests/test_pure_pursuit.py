@@ -122,3 +122,35 @@ def test_executor_stops_when_controller_finishes_off_goal():
     res = ReplanningExecutor(CoarseToFinePlanner(), PurePursuitController()).run(env, [], initial_path=short)
     assert not res.success and res.failure_reason == "goal_not_reached"
     assert res.drive_time < 60.0
+
+
+# Random-start poses (run_experiments seeds) that failed before the steering-rate-aware
+# speed cap and the short-segment lookahead: a crash in the reverse S-curve, or a final
+# heading error of 4-8 deg after the short final segments.
+HARD_STARTS = [
+    ("parallel_easy", (17.714, 3.987, 0.158)),
+    ("parallel_medium", (19.371, 4.7, -0.186)),
+    ("parallel_hard", (17.812, 4.737, -0.095)),
+]
+
+
+def drive_from(name, start, cfg=None):
+    env = ParkingEnv.from_scenario(name)
+    ref = CoarseToFinePlanner().plan(start, env.goal, env)
+    assert ref is not None
+    states, _, crashed = drive(ref, start=start, env=env, cfg=cfg)
+    end, g = states[-1], env.goal
+    return (not crashed and math.hypot(end[0] - g[0], end[1] - g[1]) < 0.1
+            and abs(wrap_angle(end[2] - g[2])) < math.radians(3.0)), lateral_error(states, ref)
+
+
+@pytest.mark.parametrize("name,start", HARD_STARTS)
+def test_parks_from_hard_random_starts(name, start):
+    ok, err = drive_from(name, start)
+    assert ok
+    assert err < 0.1
+
+
+def test_hard_starts_fail_without_the_fixes():
+    old = PurePursuitConfig(steer_preview=0.0, short_lookahead=0.5)
+    assert sum(not drive_from(n, s, old)[0] for n, s in HARD_STARTS) >= 2

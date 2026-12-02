@@ -188,9 +188,11 @@ Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayı
 | Bakış mesafesi | $l_0 = 0.5$ m, $k = 0$ | 6 senaryoda {0.5, 0.7, 1.0} m × {0, 0.3} s × {0.5, 1.0} m/s taraması: çarpışmasız ve ≤ 8 cm hatalı tek ayar. Daha uzun bakış `perpendicular_hard`'ın dar geri yaylarını iç taraftan kesiyor (27 cm → çarpışma). |
 | Hız | 0.5 m/s, ivme ≤ 1 m/s², segment sonunda $\sqrt{2ad}$ ile sıfıra iner | 1 m/s'de direksiyon hızı sınırı (40°/s) RS eğrilik geçişlerine yetişemiyor |
 | Direksiyon | ±35° ve 40°/s ile sınırlı; vites değişiminde araç **dururken** tekerlekler yeni açıya çevrilir | Gerçekçi direksiyon dinamiği |
+| Direksiyon hızına duyarlı hız | Önündeki 1.5 m'de gereken direksiyon değişimine göre $v \le \dot\delta_{max} \cdot s / \lvert\Delta\delta\rvert$ | Hybrid A\* yolları tam sağdan tam sola anlık geçiyor; 0.5 m/s'de tekerlekler bunun için ~0.9 m istiyor. Rastgele başlangıçlarda takip hatası 24 cm'ye çıkıyor ve araç çarpıyordu |
+| Kısa segmentler | 1 m'den kısa segmentlerde bakış mesafesi ≥ 1.5 m | Paralel parkın son kısa (0.2–0.6 m) manevralarında 0.5 m bakış birkaç cm'lik yanal hatayı aracı döndürerek düzeltiyor ve 4–8° yönelim hatası bırakıyordu |
 | Segment sonu | Bakış noktası segmentin son yayının **devamına** konur | Düz uzantı kısa tam kilitli parçalarda az direksiyon veriyordu (`parallel_hard` son yönelim hatası 3.8° → 1.5°) |
 
-**Kapalı döngü sonuçları** (`hybrid_astar_c2f` yolları, dt = 0.1 s): 6 senaryonun hepsinde çarpışma yok; son konum hatası ≤ 1.5 cm, yönelim hatası ≤ 1.5°, RMS takip hatası 2.6–3.4 cm, en büyük takip hatası ≤ 7.7 cm, gerçek ayak izi mesafesi ≥ 16 cm.
+**Kapalı döngü sonuçları** (`hybrid_astar_c2f` yolları, dt = 0.1 s): 6 nominal senaryonun hepsinde çarpışma yok; son konum hatası ≤ 1 cm, yönelim hatası ≤ 1.2°, RMS takip hatası 2.6–3.4 cm, en büyük takip hatası ≤ 7.7 cm, gerçek ayak izi mesafesi ≥ 16 cm. 60 rastgele başlangıçta (6 senaryo × 10 seed) **60/60** park; son iki düzeltme olmadan 50/60.
 
 **Çarpışma tanımı:** Planlayıcılar 0.1 m büyütülmüş ayak izini kullanır. Sürüş sırasındaki çarpışma ise **gerçek** ayak iziyle kontrol edilir (`env.is_collision(state, margin=0.0)`): güvenlik payı, takip hatasını karşılamak için vardır.
 
