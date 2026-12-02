@@ -185,8 +185,11 @@ Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayı
 
 ### 3.5 Yol düzeltme (smoothing) ve hız profili
 
-1. **Yol yumuşatma:** Yol ileri/geri segmentlere bölünür. Vites değişim noktaları sabit tutularak düzgünlük, engel ve eğrilik terimlerinden oluşan maliyet gradyan inişiyle azaltılır (Dolgov vd., 2010).
-2. **Hız profili:** Her segment için yamuk (trapez) hız profili oluşturulur, vites değişim noktalarında $v=0$ olur.
+1. **Yol düzeltme: Reeds–Shepp kısayolları** (`src/optimization/smoothing.py`, `run_demo.py --smooth`). Yol üzerinde 0.5 m aralıklı çapa pozlar seçilir (vites noktaları dahil). Her çapadan, daha ucuz ve çarpışmasız **tek bir RS eğrisiyle** ulaşılabilen en uzak çapaya kısayol yapılır. Maliyetin ağırlıkları planlayıcılarla aynıdır: uzunluk × (geri 2), vites değişimi +10, direksiyon değişimi 2/rad. Kısayolun eğriliği yolun kendi en büyük eğriliğini aşmaz; böylece RRT\*'ın takip payı korunur. Engel mesafesi de düşmez. Düzeltilmiş yol, toplam maliyeti **en az %5** düşürüyorsa kullanılır; aksi halde orijinal yol döner.
+   - **Etki** (6 senaryo; `hybrid_astar_c2f` + RRT\* 5 seed): Hybrid A\* yollarının hiçbiri değişmiyor (zaten neredeyse optimal). RRT\* yollarının 10/28'i iyileşiyor (maliyet −%7 ile −%48), `perpendicular_hard`'da 3 seed'de gereksiz vites değişimleri 3 → 1. Kapalı döngüde park etme oranı değişmiyor (28/28).
+   - **Neden gradyan inişi (Dolgov vd., 2010) değil?** İlk olarak o uygulandı. İki planlayıcının yolları da en büyük eğrilikteki RS yaylarından oluşuyor. Uçlar ve vites noktaları sabitken her adım yayları kirişe doğru çekiyor ve sabit uçlardaki eğriliği sınırın üstüne çıkarıyor (10–40 adımda 0.26 → 0.46–0.70 1/m). Hiçbir aday uygulanabilir olmadı ve yollar değişmedi. Kısayol yöntemi ise tanımı gereği uygulanabilir RS eğrileri üzerinde kalıyor.
+   - **Neden %5 eşiği?** Eşik olmadan Hybrid A\* yolları %1–3 kısalıyordu, ama park yerine düz son yaklaşma (3.5 m) geç bir direksiyon geçişiyle değişiyordu ve 6 yolun 2'si kapalı döngüde artık park edemiyordu.
+2. **Hız profili:** Pure Pursuit içinde (bölüm 3.6). Yamuk profil, segment sonunda $v=0$.
 
 ### 3.6 Yörünge takibi: Pure Pursuit
 
@@ -310,7 +313,7 @@ autonomous-parking-motion-planning/
 │   ├── vehicle/         # params.py, bicycle_model.py, footprint.py
 │   ├── environment/     # parking_env.py (YAML → engeller, çarpışma, mesafe)
 │   ├── planners/        # reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py, rrt_star.py
-│   ├── optimization/    # smoothing.py                                    (stub)
+│   ├── optimization/    # smoothing.py (Reeds–Shepp kısayolları)
 │   ├── control/         # pure_pursuit.py
 │   ├── metrics/         # metrics.py (RunMetrics + metrik fonksiyonları)
 │   └── visualization/   # animator.py (Matplotlib çizim + animasyon)
@@ -551,6 +554,7 @@ gantt
 | 2026-12-02 | Ekip kararları uygulandı: bütün senaryolarda mesafe cezası + 0.1 m güvenlik payı (`safety_margin: 0.1`), `parallel_hard` 1.2 → 1.3 (5.85 m); deneylerde ana planlayıcı `hybrid_astar_c2f` | 6/6 senaryo iki planlayıcıyla da çözülüyor; en küçük mesafe her yerde ≥ 17 cm (`parallel_hard`: 3 cm / 5 vites → 17 cm / 3 vites). Başarısızlık analizi bölüm 1–6 eski ayarlarla ölçüldü | Taramaları yeni varsayılanlarla yeniden koşmak; Pure Pursuit ile kapalı döngü |
 | 2026-12-02 | Pure Pursuit tamamlandı: segment bazlı takip, geri vites aynalaması, hız profili ve vites değişiminde durma, direksiyon hızı sınırı, son yayın devamında bakış noktası; yürütücü kontrolcü bitip hedefe varılmadıysa `goal_not_reached` ile duruyor; sürüşte çarpışma gerçek ayak iziyle kontrol ediliyor; 15 test | 6/6 senaryo kapalı döngüde park ediyor: konum ≤ 1.5 cm, yönelim ≤ 1.5°, en büyük takip hatası ≤ 7.7 cm. İlk ayarlar (1 m bakış, 1 m/s) `perpendicular_hard`'da çarpıyordu → tarama ile 0.5 m / 0.5 m/s | Metrikler, RRT\*, smoothing, `run_experiments.py` |
 | 2026-12-02 | RRT\* tamamlandı (RS kenarlı, hedeften büyüyen ağaç, çarpışmasız ön ek ile genişletme, kök çevresi örnekleme, ebeveyn seçimi + rewire, her düğümden hedefe RS bağlantısı, `seed` ile tekrarlanabilir); `metrics.py` tamamlandı; 8 + 6 test | RRT\* 20 seed: `perpendicular_hard` 20/20, `parallel_hard` 15/20. Tam kilitli RS yolları Pure Pursuit ile çoğu zaman sürülemiyordu (15/28) → planlamada eğrilik ×0.9 (28/28) | Smoothing, `run_experiments.py` |
+| 2026-12-02 | Smoothing tamamlandı: Reeds–Shepp kısayolları (planlayıcılarla aynı maliyet ağırlıkları + direksiyon değişimi, eğrilik girdinin tepesini aşmaz, mesafe düşmez, toplam kazanç ≥ %5); 6 test | Önce Dolgov gradyan inişi denendi: tam kilitli RS yaylarında hiçbir adım uygulanabilir olmadı. Kısayollar RRT\* yollarının 10/28'ini iyileştiriyor (`perpendicular_hard` vites 3 → 1), park oranı değişmiyor; Hybrid A\* yolları değişmiyor | `run_experiments.py` |
 
 ---
 
