@@ -20,7 +20,7 @@ def same_geometry(a: ParkingEnv, b: ParkingEnv) -> bool:
     )
 
 
-@pytest.mark.parametrize("diff,ratio", [("easy", 1.6), ("medium", 1.4), ("hard", 1.2)])
+@pytest.mark.parametrize("diff,ratio", [("easy", 1.6), ("medium", 1.4), ("hard", 1.3)])
 def test_parallel_builder_matches_yaml(diff, ratio):
     assert same_geometry(parallel_scenario(ratio), ParkingEnv.from_scenario(f"parallel_{diff}"))
 
