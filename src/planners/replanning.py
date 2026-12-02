@@ -271,7 +271,7 @@ class ReplanningExecutor:
                 applied.append((len(driven) - 1, ev))
                 if isinstance(ev, ObstacleEvent):
                     env.add_obstacle(ev.polygon)
-                    if env.is_collision(state):
+                    if env.is_collision(state, margin=0.0):
                         return result(False, "obstacle_on_vehicle")
                     if not env.is_path_collision_free(ref.path[idx:]):
                         need_replan = need_replan or "path_blocked"
@@ -301,6 +301,9 @@ class ReplanningExecutor:
                 return result(ok, "" if ok else "goal_not_reached")
             if self.controller is not None and self._at_goal(state, env.goal):
                 return result(True, "")
+            finished = getattr(self.controller, "is_finished", None)
+            if callable(finished) and finished(state, ref.path):
+                return result(False, "goal_not_reached")  # stopped outside the tolerance
 
             # ---- move one step
             if self.controller is None:
@@ -315,7 +318,7 @@ class ReplanningExecutor:
             sim_t += cfg.dt
             drive_t += cfg.dt
             driven.append((*state, direction))
-            if env.is_collision(state):
+            if env.is_collision(state, margin=0.0):
                 return result(False, "collision")
 
         return result(False, "timeout")

@@ -1,0 +1,124 @@
+import math
+
+import pytest
+
+from src.common.utils import wrap_angle
+from src.control.pure_pursuit import PurePursuitConfig, PurePursuitController, split_segments
+from src.environment.parking_env import ParkingEnv
+from src.planners.coarse_to_fine import CoarseToFinePlanner
+from src.planners.reeds_shepp import reeds_shepp_path
+from src.planners.replanning import ReplanningExecutor, load_dynamic_scenario
+from src.vehicle.bicycle_model import step
+from src.vehicle.params import DEFAULT_PARAMS
+
+P = DEFAULT_PARAMS
+DT = 0.1
+SCENARIOS = [f"{t}_{d}" for t in ("parallel", "perpendicular") for d in ("easy", "medium", "hard")]
+
+
+def drive(ref, start=None, env=None, cfg=None, max_time=120.0):
+    """Closed loop; returns (driven states, commands, crashed)."""
+    ctrl = PurePursuitController(cfg, P)
+    s = start or ref[0][:3]
+    states, cmds = [s], []
+    for _ in range(int(max_time / DT)):
+        v, st = ctrl.step(s, ref, DT)
+        cmds.append((v, st))
+        s = step(s, v, st, DT, P)
+        states.append(s)
+        if env is not None and env.is_collision(s, margin=0.0):
+            return states, cmds, True
+        if ctrl.is_finished(s, ref):
+            break
+    return states, cmds, False
+
+
+def straight(x0, x1, direction, n=None):
+    n = n or int(round(abs(x1 - x0) / 0.1))
+    return [(x0 + (x1 - x0) * i / n, 0.0, 0.0, direction) for i in range(n + 1)]
+
+
+def lateral_error(states, ref):
+    return max(min(math.hypot(s[0] - p[0], s[1] - p[1]) for p in ref) for s in states)
+
+
+# ---------------------------------------------------------------- segments
+def test_split_segments_shares_the_cusp():
+    path = straight(0.0, 1.0, 1) + [(1.0 - 0.1 * i, 0.0, 0.0, -1) for i in range(1, 6)]
+    segs = split_segments(path)
+    assert [s[0][3] for s in segs] == [1, -1]
+    assert segs[0][-1][:3] == segs[1][0][:3] == (1.0, 0.0, 0.0)
+    assert all(p[3] == 1 for p in segs[0]) and all(p[3] == -1 for p in segs[1])
+    assert split_segments([]) == []
+
+
+# ------------------------------------------------------------ basic tracking
+@pytest.mark.parametrize("direction", [1, -1])
+def test_straight_line_with_lateral_offset(direction):
+    ref = straight(0.0, 8.0 * direction, direction)
+    states, cmds, _ = drive(ref, start=(0.0, 0.3, 0.0))
+    end = states[-1]
+    assert abs(end[0] - ref[-1][0]) < 0.05
+    assert abs(end[1]) < 0.03  # converged to the line
+    assert all(v * direction >= 0 for v, _ in cmds)  # never drives the wrong way
+
+
+@pytest.mark.parametrize("goal", [(4.0, 3.0, math.pi / 2), (-4.0, 2.0, -math.pi / 4)])
+def test_reeds_shepp_path_with_cusps(goal):
+    ref = reeds_shepp_path((0.0, 0.0, 0.0), goal, P.max_curvature, 0.1)
+    states, cmds, _ = drive(ref)
+    end = states[-1]
+    assert math.hypot(end[0] - goal[0], end[1] - goal[1]) < 0.1
+    assert abs(wrap_angle(end[2] - goal[2])) < math.radians(3.0)
+    assert lateral_error(states, ref) < 0.15
+
+
+def test_limits_and_gear_changes():
+    ref = reeds_shepp_path((0.0, 0.0, 0.0), (-3.0, 2.0, math.pi), P.max_curvature, 0.1)
+    assert len(split_segments(ref)) >= 2
+    _, cmds, _ = drive(ref)
+    assert all(abs(v) <= P.max_speed + 1e-9 and abs(st) <= P.max_steer + 1e-9 for v, st in cmds)
+    for (v0, s0), (v1, s1) in zip(cmds, cmds[1:]):
+        assert abs(s1 - s0) <= P.max_steer_rate * DT + 1e-9
+        assert abs(v1 - v0) <= P.max_accel * DT + 1e-9 or v1 == 0.0  # stop is exact
+        assert v0 * v1 >= 0.0  # direction changes only through standstill
+
+
+def test_reset_and_new_reference():
+    ctrl = PurePursuitController()
+    a = straight(0.0, 2.0, 1)
+    ctrl.step((0.0, 0.0, 0.0), a, DT)
+    b = straight(0.0, -2.0, -1)
+    v, _ = ctrl.step((0.0, 0.0, 0.0), b, DT)  # a new reference is picked up automatically
+    assert v <= 0.0
+    ctrl.reset()
+    assert ctrl.segment_index == 0 and ctrl.current_speed == 0.0
+
+
+# ------------------------------------------------------- closed loop, scenarios
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_parks_in_every_scenario(name):
+    env = ParkingEnv.from_scenario(name)
+    ref = CoarseToFinePlanner().plan(env.start, env.goal, env)
+    states, _, crashed = drive(ref, env=env)
+    end, g = states[-1], env.goal
+    assert not crashed
+    assert math.hypot(end[0] - g[0], end[1] - g[1]) < 0.1
+    assert abs(wrap_angle(end[2] - g[2])) < math.radians(3.0)
+    assert lateral_error(states, ref) < env.safety_margin  # the margin absorbs the error
+
+
+def test_executor_with_controller_on_dynamic_scenario():
+    env, events = load_dynamic_scenario("dynamic/perpendicular_obstacle")
+    res = ReplanningExecutor(CoarseToFinePlanner(), PurePursuitController()).run(env, events)
+    assert res.success, res.failure_reason
+    assert res.n_replans >= 1
+
+
+def test_executor_stops_when_controller_finishes_off_goal():
+    env = ParkingEnv.from_scenario("parallel_easy")
+    ref = CoarseToFinePlanner().plan(env.start, env.goal, env)
+    short = ref[: len(ref) // 2]  # ends far from the goal
+    res = ReplanningExecutor(CoarseToFinePlanner(), PurePursuitController()).run(env, [], initial_path=short)
+    assert not res.success and res.failure_reason == "goal_not_reached"
+    assert res.drive_time < 60.0

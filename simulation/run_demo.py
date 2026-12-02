@@ -42,7 +42,7 @@ def drive_constant(env: ParkingEnv, v: float, steer: float, duration: float, dt:
     for _ in range(int(round(duration / dt))):
         state = step(state, v, steer, dt, env.params)
         path.append((*state, direction))
-        if env.is_collision(state):
+        if env.is_collision(state, margin=0.0):
             print(f"[demo] collision at x={state[0]:.2f}, y={state[1]:.2f} -> stopping")
             break
     return path
@@ -58,7 +58,7 @@ def track(env: ParkingEnv, ref: Path, dt: float, max_time: float = 120.0) -> Pat
         v, steer = controller.step(state, ref, dt)
         state = step(state, v, steer, dt, env.params)
         driven.append((*state, 1 if v >= 0 else -1))
-        if env.is_collision(state) or controller.is_finished(state, ref):
+        if env.is_collision(state, margin=0.0) or controller.is_finished(state, ref):
             break
     return driven
 
@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
 
     final: State = driven[-1][:3]
     print(f"[demo] final pose: x={final[0]:.2f} y={final[1]:.2f} yaw={math.degrees(final[2]):.1f} deg, "
-          f"collision={env.is_collision(final)}, clearance={env.min_clearance(final):.2f} m")
+          f"collision={env.is_collision(final, margin=0.0)}, clearance={env.min_clearance(final):.2f} m")
 
     animate_path(env, driven, reference=ref, dt=args.dt, title=title,
                  save_path=args.save, show=not args.no_show)
