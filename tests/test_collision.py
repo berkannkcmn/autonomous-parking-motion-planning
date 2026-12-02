@@ -33,7 +33,7 @@ def test_start_and_goal_are_collision_free(name):
     assert env.min_clearance(env.goal) > 0.0
 
 
-@pytest.mark.parametrize("difficulty,ratio", [("easy", 1.6), ("medium", 1.4), ("hard", 1.2)])
+@pytest.mark.parametrize("difficulty,ratio", [("easy", 1.6), ("medium", 1.4), ("hard", 1.3)])
 def test_parallel_gap_ratios(difficulty, ratio):
     env = ParkingEnv.from_scenario(f"parallel_{difficulty}")
     assert env.spot.length == pytest.approx(ratio * DEFAULT_PARAMS.length, abs=1e-3)

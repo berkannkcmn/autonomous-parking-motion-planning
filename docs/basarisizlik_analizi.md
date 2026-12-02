@@ -4,6 +4,8 @@
 >
 > **Planlayıcı ayarı:** Varsayılan `HybridAStarConfig` (mesafe cezası açık: `clearance_cost = 20`, `clearance_safe_dist = 0.3 m`). Mesafe cezası olmadan alınan ölçümler karşılaştırma için bölüm 3'te.
 >
+> **Ekip kararları (2026-12-02):** (1) Bütün senaryolarda **mesafe cezası + 0.1 m güvenlik payı** kullanılır; bu yüzden `parallel_hard`'ın boşluk oranı 1.2'den **1.3**'e çıkarıldı (bölüm 3.1). (2) Deneylerde ana planlayıcı **`hybrid_astar_c2f`**; planlama süresi `hybrid_astar` için de raporlanır (bölüm 6.1). Bölüm 1–6'daki ölçümler bu kararlardan **önce**, payı 0 ve `parallel_hard` oranı 1.2 iken alındı; `parallel_hard` geçen yerlerde eski geometri kastediliyor.
+>
 > **Yeniden üretme:** Tüm sayılar ve figürler `simulation/failure_analysis.py` ile üretildi. Komutlar her bölümün sonunda; ham veriler `results/failure_analysis/*.csv`.
 
 ## Özet
@@ -94,11 +96,28 @@ Hybrid A\* yalnızca **çözünürlük-tamdır**: çözüm varsa, yeterince ince
 - Çözülebilirlik sınırı **1.15'ten 1.25'e** kayıyor. **`parallel_hard` (1.2) çözülemez hale geliyor.**
 - Dar oranlarda vites değişimi artıyor (1.325'te 1 yerine 4).
 
-**Ekip kararı gerekiyor.**
+**Ekip kararı (2026-12-02): (b).** Uygulaması bölüm 3.1'de.
 - **(a) Yalnızca mesafe cezası (şu anki varsayılan):** Tüm senaryolar çözülür; geniş geometrilerde ≥ 16 cm. Dar senaryolarda (`parallel_hard`, dar koridor) mesafe cm düzeyinde kalır; başarıyı orada takip hassasiyeti belirler.
 - **(b) Mesafe cezası + 0.1 m güvenlik payı:** Her yerde ≥ 10 cm. Ama `parallel_hard`'ın oranı ~1.3'e çekilmeli ve dar senaryolarda daha çok vites değişimi olur.
 
 `python simulation/failure_analysis.py gap-sweep --margin 0.1`
+
+### 3.1 Karar (b) uygulandı: mesafe cezası + 0.1 m güvenlik payı
+
+Bütün senaryo dosyalarında `safety_margin: 0.1` (6 ana + 3 dinamik). 0.1 m payla 1.2 oranı çözülemediği için `parallel_hard` 1.3 oranına (5.85 m) genişletildi. Bu oran, 0.1 m paylı taramada 3 vites değişimi ve 17 cm mesafeyle çözülüyordu. Geometri `parallel_scenario(1.3)` ile birebir aynı. Hâlâ tek yay sınırının (≈ 1.35) altında, yani tek manevrayla girilemeyen "zor" bir boşluk.
+
+Yeni senaryolarla iki planlayıcı (3 tekrarın medyanı; mesafe = **büyütülmemiş** ayak izinin yol boyunca en küçük mesafesi):
+
+| Senaryo | `hybrid_astar` | `hybrid_astar_c2f` |
+|---|---|---|
+| parallel_easy | 80 ms · 1 vites · 0.27 m | 20 ms · 1 vites · 0.24 m |
+| parallel_medium | 100 ms · 1 vites · 0.21 m | 133 ms · 1 vites · 0.21 m |
+| parallel_hard (1.3) | 112 ms · 3 vites · 0.17 m | 134 ms · 3 vites · 0.17 m |
+| perpendicular_easy | 1769 ms · 1 vites · 0.25 m | 185 ms · 1 vites · 0.24 m |
+| perpendicular_medium | 1373 ms · 1 vites · 0.25 m | 131 ms · 1 vites · 0.25 m |
+| perpendicular_hard | 683 ms · 1 vites · 0.22 m | 884 ms · 1 vites · 0.22 m |
+
+6 senaryonun hepsinde en küçük mesafe **≥ 17 cm** (önceden `parallel_hard`'da 3 cm). Diğer 5 senaryonun yolu pay eklenmeden önceki yolla aynı; pay yalnızca `parallel_hard`'ı etkiliyor.
 
 ## 4. Dik park: koridor genişliği
 
@@ -172,7 +191,7 @@ Ablasyondaki öneri `src/planners/coarse_to_fine.py` içinde uygulandı (planlay
 
 (3 tekrarın medyanı, aynı koşu; mesafe = yol boyunca en küçük ayak izi mesafesi.) Kaba aşama `parallel_hard`'da ~10 ms içinde tükeniyor, yani geri düşmenin bedeli küçük. En kötü durum, kapının kaba yolu reddettiği `perpendicular_hard`: +0.4 s. Kaba → ince, hiçbir senaryoda mesafeyi veya maliyeti ince çözünürlüğün belirgin şekilde altına düşürmüyor.
 
-**Ekip kararı:** `run_experiments.py` varsayılanı `hybrid_astar` mı `hybrid_astar_c2f` mi? Öneri: süre metriği için ikisi de raporlansın, ana karşılaştırmada `hybrid_astar_c2f` kullanılsın.
+**Ekip kararı (2026-12-02):** Deneylerde (`run_experiments.py`) ana karşılaştırma `hybrid_astar_c2f` ile yapılır; planlama süresi `hybrid_astar` için de raporlanır.
 
 ## 7. Bilinen sınırlamalar
 
@@ -185,8 +204,8 @@ Ablasyondaki öneri `src/planners/coarse_to_fine.py` içinde uygulandı (planlay
 
 ## 8. Önerilen sonraki adımlar
 
-1. **Ekip kararı:** (a) yalnızca mesafe cezası mı, (b) + 0.1 m güvenlik payı mı (bölüm 3).
-2. ~~**Kaba → ince** çözünürlük stratejisi~~ → uygulandı (bölüm 6.1). Açık soru: deneylerde varsayılan planlayıcı olsun mu?
+1. ~~Güvenlik payı kararı~~ → (b) mesafe cezası + 0.1 m pay, uygulandı (bölüm 3.1). Bölüm 1, 4, 5 ve 6 taramaları yeni varsayılanlarla yeniden koşulabilir (`--margin 0.1`).
+2. ~~**Kaba → ince** çözünürlük stratejisi~~ → uygulandı (bölüm 6.1); deneylerde ana planlayıcı.
 3. Pure Pursuit hazır olunca: aynı taramalar kapalı döngüde. Planlanan yol başarılı ama takipte çarpışma oranı nedir?
 4. RRT\* hazır olunca: `--planner rrt_star` ile bütün analizler (RRT\* rastgele olduğu için seed başına tekrar).
 

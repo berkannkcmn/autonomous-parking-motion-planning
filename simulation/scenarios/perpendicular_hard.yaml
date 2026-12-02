@@ -7,7 +7,7 @@ difficulty: hard
 gap_ratio: 1.25            # stall width / vehicle width
 aisle_width: 5.0
 bounds: [0.0, 0.0, 30.0, 10.0]
-safety_margin: 0.0
+safety_margin: 0.1          # footprint inflation [m] (team decision 2026-12-02)
 spot: {center: [14.125, 2.5], yaw: 90.0, length: 5.0, width: 2.25}
 obstacles:
   - {type: car, center: [9.625, 2.5, 90.0]}

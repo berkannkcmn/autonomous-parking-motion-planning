@@ -107,6 +107,7 @@ def test_returns_none_for_colliding_goal():
 
 def test_clearance_cost_keeps_paths_away_from_obstacles():
     env = ParkingEnv.from_scenario("parallel_easy")
+    env.safety_margin = 0.0  # isolate the soft cost from the hard margin
     without = HybridAStarPlanner(HybridAStarConfig(clearance_cost=0.0)).plan(env.start, env.goal, env)
     with_cost = HybridAStarPlanner().plan(env.start, env.goal, env)  # default: clearance cost on
     clr = lambda p: min(env.min_clearance(q[:3]) for q in p)  # noqa: E731

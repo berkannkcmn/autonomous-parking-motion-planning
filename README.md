@@ -316,20 +316,20 @@ autonomous-parking-motion-planning/
 name: parallel_hard
 type: parallel
 difficulty: hard
-gap_ratio: 1.2                 # boşluk uzunluğu / araç boyu
+gap_ratio: 1.3                 # boşluk uzunluğu / araç boyu
 bounds: [0.0, 0.0, 32.0, 9.0]  # x_min, y_min, x_max, y_max (sınırlar duvar/kaldırım sayılır)
-safety_margin: 0.0
-spot: {center: [14.7, 1.25], yaw: 0.0, length: 5.4, width: 2.5}
+safety_margin: 0.1             # ayak izi her yönde 0.1 m büyütülür (sert güvenlik payı)
+spot: {center: [14.925, 1.25], yaw: 0.0, length: 5.85, width: 2.5}
 obstacles:                     # (kısaltılmış: dosyada 4 araç var)
   - {type: car, center: [9.75, 1.25, 0.0]}
-  - {type: car, center: [19.65, 1.25, 0.0]}
-start: [18.4, 4.25, 0.0]
-goal: [13.35, 1.25, 0.0]
+  - {type: car, center: [20.1, 1.25, 0.0]}
+start: [18.85, 4.25, 0.0]
+goal: [13.575, 1.25, 0.0]
 ```
 
 | Senaryo | Geometri |
 |---|---|
-| `parallel_easy / medium / hard` | Boşluk = araç boyu × 1.6 / 1.4 / 1.2 (7.2 / 6.3 / 5.4 m) |
+| `parallel_easy / medium / hard` | Boşluk = araç boyu × 1.6 / 1.4 / 1.3 (7.2 / 6.3 / 5.85 m) |
 | `perpendicular_easy / medium / hard` | Park yeri genişliği = araç eni × 1.6 / 1.4 / 1.25, koridor 7 / 6 / 5 m, geri geri park |
 | `dynamic/perpendicular_obstacle` | `perpendicular_easy` + 4 s sürüşten sonra dönüş alanında 1 × 1 m engel → yol bloke → yeniden planlama |
 | `dynamic/parallel_goal_shift` | `parallel_medium` + 3 s'de hedef 0.4 m ileri kayar (araç park yerine girerken) |
@@ -425,7 +425,7 @@ Ek deneyler:
 
 - **Geometri hassasiyeti:** Boşluk oranı taranarak başarı oranı ve vites değişim sayısı ölçülür (TODO).
 - **Dinamik durum:** `simulation/scenarios/dynamic/` altındaki senaryolar; ölçülenler: yeniden planlama sayısı, yeniden planlama süresi (ms), başarı. Engel konumu/zamanı ve hedef kayma miktarı taranarak genişletilebilir (TODO).
-- **Başarısızlık analizi:** `simulation/failure_analysis.py` (boşluk oranı ve koridor taramaları, dinamik engel konum haritası, Hybrid A\* ablasyonu, çözünürlük deneyi). Bulgular ve figürler: **[docs/basarisizlik_analizi.md](docs/basarisizlik_analizi.md)**. Öne çıkanlar: `exhausted` sonuçları fiziksel imkânsızlık değil; planlayıcı engellere mm düzeyinde yaklaşıyor (maliyette mesafe terimi yok); 0.1 m güvenlik payıyla `parallel_hard` çözülemez hale geliyor.
+- **Başarısızlık analizi:** `simulation/failure_analysis.py` (boşluk oranı ve koridor taramaları, dinamik engel konum haritası, Hybrid A\* ablasyonu, çözünürlük deneyi). Bulgular ve figürler: **[docs/basarisizlik_analizi.md](docs/basarisizlik_analizi.md)**. Öne çıkanlar: `exhausted` sonuçları fiziksel imkânsızlık değil; planlayıcı engellere mm düzeyinde yaklaşıyor (maliyette mesafe terimi yok); 0.1 m güvenlik payıyla eski `parallel_hard` (1.2) çözülemez hale geliyordu. **Ekip kararı (2026-12-02):** mesafe cezası + 0.1 m güvenlik payı bütün senaryolarda açık, `parallel_hard` 1.3'e genişletildi; deneylerde ana planlayıcı `hybrid_astar_c2f`.
 
 Zaman metrikleri **tek bir bilgisayarda** ölçülür. Donanım bilgisi: TODO.
 
@@ -517,6 +517,7 @@ gantt
 | 2026-11-30 | Başarısızlık analizi altyapısı ve ilk sonuçlar (`failure_analysis.py`, `failure_plots.py`, `scenario_builder.py`), rapor `docs/basarisizlik_analizi.md` | Analiz, Hybrid A\* maliyetinde bir hata ortaya çıkardı (direksiyon cezası primitive başınaydı → metre başına yapıldı). Tek seferlik süre ölçümleri ~2.5 kat gürültülü → medyan kullanılıyor. **Ekip kararı gerekli:** güvenlik payı 0 mı 0.1 m mi? | Ekip kararı; mesafe maliyeti (Voronoi alanı); kaba→ince çözünürlük; RRT\* ve Pure Pursuit gelince analizlerin tekrarı |
 | 2026-11-30 | Hybrid A\*'a yumuşak mesafe cezası (varsayılan açık); analizler yeniden koşuldu, rapor güncellendi | 6 senaryonun 5'inde en küçük mesafe 0.6–17 cm → 21–27 cm. Dar geometrilerde (paralel ≤ 1.35, koridor < 4.25 m) hâlâ cm düzeyinde: ceza vites değişimi cezasıyla yarışıyor. **Ekip kararı hâlâ açık:** yalnızca ceza mı, + 0.1 m pay mı? | Ekip kararı; kaba→ince çözünürlük; Pure Pursuit ile kapalı döngü |
 | 2026-12-02 | Kaba → ince Hybrid A\* (`CoarseToFinePlanner`, `hybrid_astar_c2f`): önce 0.5 m primitive, başarısızsa 0.2 m; kaba yol için 0.15 m mesafe kapısı; 6 test | Dik park easy/medium 8–10 kat hızlı (1.4–1.6 s → 0.14–0.18 s), maliyet/mesafe ince ile aynı; `perpendicular_hard`'da kapı devreye giriyor (+0.4 s). Mesafe cezasını primitive içindeki her örnekte değerlendirmek denendi, `parallel_hard`'ı kötüleştirdiği için geri alındı | Ekip kararı: deneylerde varsayılan `hybrid_astar` mı `hybrid_astar_c2f` mi; güvenlik payı kararı hâlâ açık |
+| 2026-12-02 | Ekip kararları uygulandı: bütün senaryolarda mesafe cezası + 0.1 m güvenlik payı (`safety_margin: 0.1`), `parallel_hard` 1.2 → 1.3 (5.85 m); deneylerde ana planlayıcı `hybrid_astar_c2f` | 6/6 senaryo iki planlayıcıyla da çözülüyor; en küçük mesafe her yerde ≥ 17 cm (`parallel_hard`: 3 cm / 5 vites → 17 cm / 3 vites). Başarısızlık analizi bölüm 1–6 eski ayarlarla ölçüldü | Taramaları yeni varsayılanlarla yeniden koşmak; Pure Pursuit ile kapalı döngü |
 
 ---
 
