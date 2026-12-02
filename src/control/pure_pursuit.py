@@ -61,6 +61,18 @@ class PurePursuitConfig:
     steer_align_tolerance: float = 0.05  # [rad] wheels must be this close before starting
     search_window: int = 60  # closest-point search: points ahead of the last match
     limit_steer_rate: bool = True  # respect params.max_steer_rate
+    # Steering-rate-aware speed: within steer_preview metres ahead, the speed is capped
+    # so that the wheels can reach the reference steering by the time the vehicle gets
+    # there (v <= max_steer_rate * distance / steering change). Hybrid A* paths switch
+    # from full right to full left lock instantly; at 0.5 m/s the wheels need ~0.9 m
+    # for that, which crashed 2 of 12 random-start parallel runs.
+    steer_preview: float = 1.5  # [m]; 0 disables the cap
+    # Short segments (the final shuffles of a parallel park): a 0.5 m lookahead corrects
+    # a few cm of lateral offset within 0.2-0.6 m by rotating the car, which ends with a
+    # 3-8 deg heading error. There, heading matters more than lateral offset (goal
+    # tolerance 0.1 m / 3 deg), so the lookahead is raised to short_lookahead.
+    short_segment: float = 1.0  # [m] segments shorter than this use short_lookahead
+    short_lookahead: float = 1.5  # [m]
 
 
 class PurePursuitController:
@@ -81,6 +93,7 @@ class PurePursuitController:
         self._directions: list[int] = []
         self._cumlen: list[np.ndarray] = []
         self._end_kappa: list[float] = []  # curvature of the final arc, travel frame [1/m]
+        self._steer_ref: list[np.ndarray] = []  # reference steering per point [rad]
         self._seg = 0
         self._idx = 0
         self._v = 0.0
@@ -102,6 +115,7 @@ class PurePursuitController:
             self._directions.append(seg[0][3])
             self._cumlen.append(np.concatenate([[0.0], np.cumsum(d)]))
             self._end_kappa.append(_end_curvature(arr, d))
+            self._steer_ref.append(_reference_steering(arr, d, seg[0][3], self.params.wheelbase))
 
     @property
     def segment_index(self) -> int:
@@ -148,6 +162,8 @@ class PurePursuitController:
 
         # steering towards the lookahead point
         ld = cfg.lookahead_base + cfg.lookahead_gain * abs(self._v)
+        if self._cumlen[self._seg][-1] < cfg.short_segment:
+            ld = max(ld, cfg.short_lookahead)
         tx, ty = self._lookahead_point(seg, end_dir, self._end_kappa[self._seg], x, y, ld)
         alpha = wrap_angle(math.atan2(ty - y, tx - x) - travel_yaw)
         ld_eff = max(math.hypot(tx - x, ty - y), 1e-6)
@@ -169,13 +185,27 @@ class PurePursuitController:
         # speed profile
         v_max = min(cfg.target_speed, p.max_speed)
         v_stop = math.sqrt(2.0 * p.max_accel * max(remaining - cfg.end_tolerance, 0.0))
-        v_des = max(min(v_max, v_stop), cfg.creep_speed)
+        v_des = max(min(v_max, v_stop, self._steer_rate_speed(steer)), cfg.creep_speed)
         speed = abs(self._v)
         speed = min(v_des, speed + p.max_accel * dt) if v_des > speed else max(v_des, speed - p.max_accel * dt)
         # do not overshoot the segment end within this step
         speed = min(speed, max(remaining, 0.0) / dt) if arc_left < 1.0 else speed
         self._v = d * speed
         return self._v, steer
+
+    def _steer_rate_speed(self, steer: float) -> float:
+        """Speed cap from the steering changes required within ``steer_preview`` m."""
+        cfg, p = self.config, self.params
+        if cfg.steer_preview <= 0.0 or not cfg.limit_steer_rate:
+            return math.inf
+        cum = self._cumlen[self._seg]
+        ahead = cum[self._idx:] - cum[self._idx]
+        n = int(np.searchsorted(ahead, cfg.steer_preview, side="right"))
+        need = np.abs(self._steer_ref[self._seg][self._idx:self._idx + n] - steer) - cfg.steer_align_tolerance
+        mask = (need > 0.0) & (ahead[:n] > 1e-6)  # the point under the car gives no time budget
+        if not np.any(mask):
+            return math.inf
+        return float(np.min(p.max_steer_rate * ahead[:n][mask] / need[mask]))
 
     def _lookahead_point(
         self, seg: np.ndarray, end_dir: float, kappa: float, x: float, y: float, ld: float
@@ -224,6 +254,23 @@ def _end_curvature(seg: np.ndarray, step_lengths: np.ndarray, span: float = 0.3)
         dyaw += wrap_angle(seg[k + 1, 2] - seg[k, 2])
         k -= 1
     return dyaw / total if total > 1e-9 else 0.0
+
+
+def _reference_steering(seg: np.ndarray, step_lengths: np.ndarray, direction: int, wheelbase: float) -> np.ndarray:
+    """Steering angle that drives each point's incoming step of the segment [rad].
+
+    Travel-frame curvature k = d(yaw)/ds; forward steer = atan(L k), reverse = -atan(L k).
+    Zero-length steps inherit the previous value.
+    """
+    out = np.zeros(len(seg))
+    for i in range(1, len(seg)):
+        ds = step_lengths[i - 1]
+        if ds > 1e-6:
+            out[i] = direction * math.atan(wheelbase * wrap_angle(seg[i, 2] - seg[i - 1, 2]) / ds)
+        else:
+            out[i] = out[i - 1]
+    out[0] = out[1] if len(seg) > 1 else 0.0
+    return out
 
 
 def split_segments(path: Path) -> list[Path]:
