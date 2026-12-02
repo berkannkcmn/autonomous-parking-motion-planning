@@ -297,7 +297,7 @@ autonomous-parking-motion-planning/
 │   ├── planners/        # reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py, rrt_star.py (stub)
 │   ├── optimization/    # smoothing.py                                    (stub)
 │   ├── control/         # pure_pursuit.py
-│   ├── metrics/         # metrics.py                                      (stub)
+│   ├── metrics/         # metrics.py (RunMetrics + metrik fonksiyonları)
 │   └── visualization/   # animator.py (Matplotlib çizim + animasyon)
 ├── simulation/
 │   ├── scenarios/       # parallel_{easy,medium,hard}.yaml, perpendicular_{...}.yaml

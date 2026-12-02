@@ -57,7 +57,7 @@ src/visualization/ animator.py (draw_env, animate_path)                    [çal
 src/planners/      reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py [çalışıyor]; rrt_star.py [stub]
 src/optimization/  smoothing.py                                            [stub]
 src/control/       pure_pursuit.py                                         [çalışıyor]
-src/metrics/       metrics.py (RunMetrics)                                 [stub]
+src/metrics/       metrics.py (RunMetrics, path_length, gear_changes, min_clearance_along, final_errors, rms_tracking_error) [çalışıyor]
 simulation/        run_demo.py, scenarios/*.yaml (parallel/perpendicular × easy/medium/hard)
 tests/             pytest testleri (pyproject.toml repo kökünü pythonpath'e ekler)
 results/ docs/ assets/ references/ cv/
