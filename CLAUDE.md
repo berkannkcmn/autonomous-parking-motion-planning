@@ -55,7 +55,7 @@ src/vehicle/       params.py, bicycle_model.py (step), footprint.py      [çalı
 src/environment/   parking_env.py                                          [çalışıyor]
 src/visualization/ animator.py (draw_env, animate_path)                    [çalışıyor]
 src/planners/      reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py, rrt_star.py [çalışıyor]
-src/optimization/  smoothing.py                                            [stub]
+src/optimization/  smoothing.py (smooth_path: Reeds–Shepp kısayolları)      [çalışıyor]
 src/control/       pure_pursuit.py                                         [çalışıyor]
 src/metrics/       metrics.py (RunMetrics, path_length, gear_changes, min_clearance_along, final_errors, rms_tracking_error) [çalışıyor]
 simulation/        run_demo.py, scenarios/*.yaml (parallel/perpendicular × easy/medium/hard)
