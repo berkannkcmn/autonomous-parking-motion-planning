@@ -77,8 +77,9 @@ class RRTStarConfig:
     search_from_goal: bool = True  # grow the tree from the goal, reverse the result
     # Plan with curvature_scale * max_curvature. RS edges drive at full lock; with a
     # rate-limited steering a tracker has no authority left to correct errors there.
-    # 5 seeds x 6 scenarios with Pure Pursuit: 1.0 -> 15/28 planned paths parked,
-    # 0.9 -> 28/28; 0.8 makes parallel_hard harder to plan (1/5 instead of 3/5).
+    # 5 seeds x 6 scenarios with Pure Pursuit: 1.0 -> 15/28 planned paths parked
+    # (26/28 with the later steering-rate-aware controller), 0.9 -> 28/28 (both
+    # controllers); 0.8 makes parallel_hard harder to plan (1/5 instead of 3/5).
     curvature_scale: float = 0.9
     time_limit_s: float | None = 10.0  # optional wall-clock limit
 

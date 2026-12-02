@@ -99,6 +99,8 @@ Kaba → ince (`src/planners/coarse_to_fine.py`, tamamlandı): `CoarseToFinePlan
 
 Dinamik yeniden planlama (`src/planners/replanning.py`, tamamlandı): `ReplanningExecutor(planner, controller=None, config=ExecutorConfig()).run(env, events)` → `ExecutionResult`. Senaryolar `simulation/scenarios/dynamic/*.yaml` (`events:` bölümü), yükleme `load_dynamic_scenario("dynamic/<ad>")`. Olay zamanı **sürüş zamanıdır** (planlama beklemesi hariç). Kontrolcü verilirse her yeni referansta `controller.reset()` çağrılır (varsa) ve her adımda `controller.step(state, ref, dt)` kullanılır. `env`, olaylar tarafından değiştirilir; her koşu için senaryoyu yeniden yükleyin.
 
+Deneyler: `python simulation/run_experiments.py [--seeds N] [--planners ...] [--scenarios ...] [--no-smooth] [--summarize-only]` → `results/experiments/` (`runs.csv`, `summary.csv/md`, `meta.json`). Rastgele başlangıç: `scenario_builder.random_start(env, rng)`. Başarı: plan + gerçek ayak iziyle çarpışmasız takip + son poz 0.1 m / 3°.
+
 Başarısızlık analizi: `python simulation/failure_analysis.py {gap-sweep|aisle-sweep|obstacle-map|ablation|resolution|plot|all} [--planner rrt_star] [--margin 0.1]`. Çıktılar `results/failure_analysis/`, yorum `docs/basarisizlik_analizi.md`. Parametrik senaryolar: `src/environment/scenario_builder.py` (`parallel_scenario(gap_ratio)`, `perpendicular_scenario(stall_ratio, aisle_width)`). Süre karşılaştırmalarında tek ölçüm değil medyan kullanın (`--repeats`).
 
 `ParkingEnv` ek metotları: `point_clearance(xs, ys)` (vektörel nokta–engel mesafesi). `is_collision` içinde kesin sonucu değiştirmeyen hızlı bir ön kontrol var (mesafe ızgarası + 4 daire); `add_obstacle` ızgarayı geçersiz kılar.
