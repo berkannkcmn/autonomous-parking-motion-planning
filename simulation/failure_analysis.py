@@ -60,6 +60,7 @@ from src.environment.scenario_builder import (  # noqa: E402
     parallel_scenario,
     perpendicular_scenario,
 )
+from src.planners.coarse_to_fine import CoarseToFineConfig, CoarseToFinePlanner  # noqa: E402
 from src.planners.hybrid_astar import HybridAStarConfig, HybridAStarPlanner  # noqa: E402
 from src.planners.replanning import ObstacleEvent, ReplanningExecutor  # noqa: E402
 from src.planners.rrt_star import RRTStarConfig, RRTStarPlanner  # noqa: E402
@@ -73,6 +74,9 @@ SCENARIOS = [f"{t}_{d}" for t in ("parallel", "perpendicular") for d in ("easy",
 def make_planner(name: str, time_limit: float, seed: int, **overrides):
     if name == "hybrid_astar":
         return HybridAStarPlanner(HybridAStarConfig(time_limit_s=time_limit, **overrides), seed=seed)
+    if name == "hybrid_astar_c2f":  # overrides apply to the fine stage
+        cfg = CoarseToFineConfig(fine=HybridAStarConfig(**overrides), time_limit_s=time_limit)
+        return CoarseToFinePlanner(cfg, seed=seed)
     if name == "rrt_star":
         return RRTStarPlanner(RRTStarConfig(time_limit_s=time_limit, **overrides), seed=seed)
     raise ValueError(f"unknown planner '{name}'")
@@ -301,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["gap-sweep", "aisle-sweep", "obstacle-map", "ablation",
                                        "resolution", "plot", "all"])
-    p.add_argument("--planner", default="hybrid_astar", choices=["hybrid_astar", "rrt_star"])
+    p.add_argument("--planner", default="hybrid_astar", choices=["hybrid_astar", "hybrid_astar_c2f", "rrt_star"])
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--time-limit", type=float, default=10.0, help="per planning call [s]")
     p.add_argument("--margin", type=float, default=0.0, help="safety margin for sweeps [m]")

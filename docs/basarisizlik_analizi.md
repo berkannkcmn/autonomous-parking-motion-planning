@@ -16,6 +16,7 @@
 | 4 | Dik parkta koridor genişliği kritik değil, ama dar koridor pahalı | 3.5–8 m arası hepsi çözüldü; < 4 m'de 3 vites değişimi ve ~9–10 s planlama süresi. |
 | 5 | Dinamik engelde başarısızlıklar park yerinin ağzında toplanıyor | Hedefi bloke etmeyen, yol üzerindeki 29 engel konumunun 20'sinde yeniden planlama başarılı (%69). |
 | 6 | Tasarım kararlarının etkisi ölçüldü | Hedeften arama ve 0.2 m primitive `parallel_hard` için zorunlu. Maliyet-duyarlı heuristic aramayı belirgin hızlandırıyor. |
+| 7 | Kaba → ince çözünürlük uygulandı (`hybrid_astar_c2f`) | Dik park easy/medium'da 8–10 kat hız; maliyet ve en küçük mesafe ince çözünürlükle aynı. |
 
 Analiz sırasında Hybrid A\* maliyet fonksiyonunda bir **hata** bulundu ve düzeltildi (bkz. [Ek A](#ek-a-analiz-sırasında-bulunan-hata)).
 
@@ -154,6 +155,25 @@ Süreler 3 koşunun medyanıdır (aynı bilgisayar, aynı oturum). Tek seferlik 
 
 `python simulation/failure_analysis.py ablation --repeats 3`
 
+### 6.1 Kaba → ince çözünürlük (`CoarseToFinePlanner`)
+
+Ablasyondaki öneri `src/planners/coarse_to_fine.py` içinde uygulandı (planlayıcı adı `hybrid_astar_c2f`). Önce 0.5 m primitive'li kaba arama çalışır (en fazla 3 s). Başarısız olursa varsayılan 0.2 m arama, kalan süreyle çalışır. Çıktı yolu her iki aşamada da 0.1 m aralıkla örneklenir.
+
+İlk sürümde kaba yol iki senaryoda engellere belirgin şekilde daha yakın geçiyordu (`parallel_medium` 6 cm, `perpendicular_hard` 11 cm; ince çözünürlükte 21–22 cm). Sebep, mesafe cezasının yalnızca primitive bitişinde değerlendirilmesi (bölüm 7). Cezayı primitive'in bütün örneklerinde değerlendirmek denendi. `parallel_medium` düzeldi, ama `parallel_hard`'da en küçük mesafe 3 cm'den ~0'a düştü. Bu nedenle Hybrid A\* değiştirilmedi. Bunun yerine bir **mesafe kapısı** eklendi: en küçük mesafesi 0.15 m'nin (`clearance_safe_dist`'in yarısı) altında kalan kaba yol kabul edilmez ve ince arama çalışır. İnce arama başarısız olursa kaba yol yedek olarak döner.
+
+| Senaryo | ince (varsayılan) | kaba → ince | kullanılan aşama |
+|---|---|---|---|
+| parallel_easy | 82 ms · maliyet 32.2 · 0.27 m | 19 ms · maliyet 32.2 · 0.24 m | kaba |
+| parallel_medium | 105 ms · maliyet 35.4 · 0.21 m | 120 ms · maliyet 35.4 · 0.21 m | ince (kapı) |
+| parallel_hard | 118 ms · maliyet 95.8 · 0.03 m | 127 ms · maliyet 95.8 · 0.03 m | ince (kaba tükendi) |
+| perpendicular_easy | 1623 ms · maliyet 46.2 · 0.25 m | 184 ms · maliyet 46.5 · 0.24 m | kaba |
+| perpendicular_medium | 1413 ms · maliyet 45.9 · 0.25 m | 137 ms · maliyet 45.8 · 0.25 m | kaba |
+| perpendicular_hard | 661 ms · maliyet 46.7 · 0.22 m | 1042 ms · maliyet 46.7 · 0.22 m | ince (kapı) |
+
+(3 tekrarın medyanı, aynı koşu; mesafe = yol boyunca en küçük ayak izi mesafesi.) Kaba aşama `parallel_hard`'da ~10 ms içinde tükeniyor, yani geri düşmenin bedeli küçük. En kötü durum, kapının kaba yolu reddettiği `perpendicular_hard`: +0.4 s. Kaba → ince, hiçbir senaryoda mesafeyi veya maliyeti ince çözünürlüğün belirgin şekilde altına düşürmüyor.
+
+**Ekip kararı:** `run_experiments.py` varsayılanı `hybrid_astar` mı `hybrid_astar_c2f` mi? Öneri: süre metriği için ikisi de raporlansın, ana karşılaştırmada `hybrid_astar_c2f` kullanılsın.
+
 ## 7. Bilinen sınırlamalar
 
 - **Büyük açık alanlar:** Park dışı bir senaryoda (20 m dolambaç) ince çözünürlük + optimuma kadar arama 30 s'ye ulaşıyor. Park senaryolarında görülmedi.
@@ -166,7 +186,7 @@ Süreler 3 koşunun medyanıdır (aynı bilgisayar, aynı oturum). Tek seferlik 
 ## 8. Önerilen sonraki adımlar
 
 1. **Ekip kararı:** (a) yalnızca mesafe cezası mı, (b) + 0.1 m güvenlik payı mı (bölüm 3).
-2. **Kaba → ince** çözünürlük stratejisi (bölüm 6): dik parkta 4–12 kat hız.
+2. ~~**Kaba → ince** çözünürlük stratejisi~~ → uygulandı (bölüm 6.1). Açık soru: deneylerde varsayılan planlayıcı olsun mu?
 3. Pure Pursuit hazır olunca: aynı taramalar kapalı döngüde. Planlanan yol başarılı ama takipte çarpışma oranı nedir?
 4. RRT\* hazır olunca: `--planner rrt_star` ile bütün analizler (RRT\* rastgele olduğu için seed başına tekrar).
 
