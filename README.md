@@ -226,6 +226,8 @@ Uygulama: `src/planners/replanning.py` (`ReplanningExecutor`). Olaylar senaryo Y
 
 - Yeniden planlama aracın **mevcut pozundan** yapılır. Planlama süresince araç durur; ölçülen süre simülasyon saatine bekleme olarak eklenir.
 - Kontrolcü yoksa araç planlanan yolu birebir izler ("ideal takip"). Böylece planlama etkileri takip etkilerinden ayrılabilir. `simulation/run_dynamic_demo.py --controller pure_pursuit` ile kapalı döngü çalışır. Kontrolcü yolu bitirdiği halde araç hedef toleransı dışındaysa koşu `goal_not_reached` ile biter.
+- **Smoothing:** `ReplanningExecutor(..., smoother=smooth_path)` ilk planı ve her yeniden planı smoothing'den geçirir; süresi planlama süresine dahildir.
+- **Başlangıç güvenlik payının içindeyse:** Yeni engel aracın 0.1 m'lik payına girer ama araca değmezse, planlayıcılar `start_in_collision` ile reddeder. Bu durumda yürütücü, başlangıcın serbest kaldığı en büyük payla (0.02 m adımlarla) planlar (`ExecutorConfig.relax_start_margin`, varsayılan açık). Gerçek ayak izi hiç gevşetilmez.
 - Sonuç (`ExecutionResult`): başarı, başarısızlık nedeni (`initial_plan_failed`, `replan_failed`, `collision`, `obstacle_on_vehicle`, `timeout`, `goal_not_reached`), her yeniden planlamanın zamanı/nedeni/süresi ve planlayıcının kendi hata nedeni (ör. `goal_in_collision`, `exhausted`).
 
 
@@ -254,7 +256,7 @@ Uygulama: `src/planners/replanning.py` (`ReplanningExecutor`). Olaylar senaryo Y
 | State Lattice | Primitive kütüphanesi üretimi ek iş gerektirir. Hybrid A\* ile benzer bir paradigmadır. |
 | Stanley, MPC (CasADi + IPOPT) | MPC güçlüdür ama ek bağımlılık ve ayar süresi ister. Gelecek iş olarak bırakıldı. |
 | Optimizasyon tabanlı iyileştirme (OBCA, Zhang vd.) | Yalnızca referans olarak tartışılacak. NLP çözücü kapsam dışıdır. |
-| Düz geometrik yol (holonomik A\*) | Uygulanamaz yolu göstermek için basit bir referans olarak eklenebilir (TODO, zaman kalırsa). |
+| Düz geometrik yol (holonomik A\*) | Uygulanamaz yolu göstermek için basit bir referans olarak eklenebilir; uygulanmadı (isteğe bağlı). |
 
 ---
 
@@ -318,12 +320,17 @@ autonomous-parking-motion-planning/
 │   ├── metrics/         # metrics.py (RunMetrics + metrik fonksiyonları)
 │   └── visualization/   # animator.py (Matplotlib çizim + animasyon)
 ├── simulation/
-│   ├── scenarios/       # parallel_{easy,medium,hard}.yaml, perpendicular_{...}.yaml
-│   └── run_demo.py
+│   ├── scenarios/       # parallel_{easy,medium,hard}.yaml, perpendicular_{...}.yaml, dynamic/*.yaml
+│   ├── run_demo.py, run_dynamic_demo.py              # tek senaryo animasyonu
+│   ├── run_experiments.py, run_dynamic_experiments.py # deney matrisleri (bölüm 8.4, 8.4.1)
+│   ├── failure_analysis.py, failure_plots.py         # başarısızlık analizi (docs/)
+│   ├── rrt_iteration_study.py                        # RRT* iterasyon bütçesi ölçümü
+│   └── make_figures.py                               # README GIF'leri ve figürleri
 ├── tests/               # pytest
-├── results/             # grafikler, CSV'ler, GIF'ler
-├── docs/  assets/  references/  cv/
-├── requirements.txt  pyproject.toml  CLAUDE.md
+├── results/             # deney CSV'leri, özet tabloları ve analiz figürleri
+├── assets/              # README GIF'leri ve figürleri
+├── docs/  references/  cv/
+├── requirements.txt  pyproject.toml  CLAUDE.md  LICENSE
 ```
 
 ---
@@ -417,20 +424,20 @@ pip install -r requirements.txt
 
 ```bash
 pytest                                                  # testler
-python simulation/run_demo.py --scenario parallel_easy  # demo animasyonu
-python simulation/run_demo.py --scenario perpendicular_hard --planner hybrid_astar
-python simulation/run_demo.py --scenario parallel_hard --v -1 --steer-deg -30 --duration 5
-python simulation/run_demo.py --scenario parallel_easy --save results/demo.gif --no-show
+python simulation/run_demo.py --scenario parallel_hard --planner hybrid_astar_c2f --smooth   # tam akış
+python simulation/run_demo.py --scenario perpendicular_hard --planner rrt_star --seed 3 --smooth
+python simulation/run_demo.py --scenario parallel_easy --planner hybrid_astar_c2f --save results/demo.gif --no-show
+python simulation/run_demo.py --scenario parallel_hard --v -1 --steer-deg -30 --duration 5   # planlayıcısız, sabit komut
 ```
 
-`--planner` seçenekleri: `none`, `hybrid_astar`, `hybrid_astar_c2f` (önce kaba 0.5 m, başarısızsa ince 0.2 m Hybrid A\*), `rrt_star`, `reeds_shepp` (taban çizgisi: aramasız tek RS eğrisi; mevcut senaryoların hiçbirinde çarpışmasız tek eğri yok, bu beklenen bir sonuç). Planlayıcı henüz yazılmamışsa demo aracı sabit bir `(v, steer)` komutuyla sürer. Kontrolcü henüz yazılmamışsa planlanan yolu doğrudan oynatır.
+`--planner` seçenekleri: `none`, `hybrid_astar`, `hybrid_astar_c2f` (önce kaba 0.5 m, başarısızsa ince 0.2 m Hybrid A\*), `rrt_star`, `reeds_shepp` (taban çizgisi: aramasız tek RS eğrisi; mevcut senaryoların hiçbirinde çarpışmasız tek eğri yok, bu beklenen bir sonuç). Varsayılan `none`'dır: araç `--v` / `--steer-deg` ile verilen sabit komutla sürer (bisiklet modelini denemek için). Planlayıcı seçilince yol Pure Pursuit ile sürülür.
 
 Dinamik senaryolar (yeni engel / hedef kayması, yeniden planlama):
 
 ```bash
-python simulation/run_dynamic_demo.py --scenario dynamic/perpendicular_obstacle
-python simulation/run_dynamic_demo.py --scenario dynamic/parallel_goal_shift
-python simulation/run_dynamic_demo.py --scenario dynamic/parallel_blocked_slot   # beklenen başarısızlık
+python simulation/run_dynamic_demo.py --scenario dynamic/perpendicular_obstacle --planner hybrid_astar_c2f --controller pure_pursuit
+python simulation/run_dynamic_demo.py --scenario dynamic/parallel_goal_shift --planner hybrid_astar_c2f --controller pure_pursuit
+python simulation/run_dynamic_demo.py --scenario dynamic/parallel_blocked_slot   # beklenen başarısızlık (ideal takip)
 ```
 
 Deney matrisi (bölüm 8.2) `simulation/run_experiments.py` ile koşulur. Koşular **seri** çalışır, böylece planlama süreleri karşılaştırılabilir. Tam matris bu bilgisayarda ~20 dakika sürüyor.
@@ -451,6 +458,15 @@ python simulation/run_dynamic_experiments.py                          # 3 senary
 python simulation/run_dynamic_experiments.py --summarize-only
 ```
 
+Başarısızlık analizi ([docs/basarisizlik_analizi.md](docs/basarisizlik_analizi.md)) ve RRT\* iterasyon ölçümü:
+
+```bash
+python simulation/failure_analysis.py gap-sweep --planner hybrid_astar_c2f --margin 0.1
+python simulation/failure_analysis.py gap-sweep --planner rrt_star --seeds 10 --margin 0.1
+python simulation/failure_analysis.py obstacle-map --planner hybrid_astar_c2f --scenario parallel_medium --region 10 0 24 9 --time-limit 5 --time 2
+python simulation/rrt_iteration_study.py                      # 3000 vs 10 000 iterasyon → results/rrt_iterations/
+```
+
 README görselleri (GIF'ler ve figürler, bölüm 8.5) `assets/` klasörüne üretilir:
 
 ```bash
@@ -463,12 +479,18 @@ python simulation/make_figures.py all          # veya: gifs | overview | compare
 
 ### 8.1 Birim testleri
 
+`pytest` ile 16 dosyada 147 test (~70 s). Başlıcaları:
+
 - `tests/test_bicycle_model.py`: düz/geri hareket, dönüş yönü, maksimum direksiyonda tam çember ($R_{min}$ doğrulaması), direksiyon sınırlaması.
 - `tests/test_collision.py`: tüm senaryolarda başlangıç ve hedefin çarpışmasız olması, boşluk oranları, engel/sınır çarpışması, yönelime bağlılık, `min_clearance` değeri, güvenlik payı, çalışma anında engel ekleme.
+- `tests/test_reeds_shepp.py`, `test_hybrid_astar.py`, `test_coarse_to_fine.py`, `test_rrt_star.py`: uç noktalar, simetri, çarpışmasızlık, eğrilik sınırı, seed ile tekrarlanabilirlik, başarısızlık nedenleri.
+- `tests/test_smoothing.py`, `test_pure_pursuit.py`: kısayolların uygulanabilirliği; ileri/geri segment takibi ve 6 senaryoda kapalı döngü park.
+- `tests/test_replanning.py`: yeni engel / hedef kayması / takip hatası tetikleyicileri, olay zamanlaması, bitiş koşulu, güvenlik payı gevşetme, smoothing.
+- `tests/test_metrics.py`, `test_run_experiments.py`, `test_run_dynamic_experiments.py`, `test_failure_analysis.py`, `test_rrt_iteration_study.py`, `test_scenario_builder.py`, `test_animator.py`: metrikler ve deney/analiz betiklerinin küçük koşuları.
 
 ### 8.2 Deney matrisi
 
-**2 park tipi × 3 zorluk × 2 planlayıcı × 20 rastgele başlangıç = 240 koşu**
+**2 park tipi × 3 zorluk × 3 planlayıcı × 20 rastgele başlangıç = 360 koşu**
 
 | Faktör | Seviyeler |
 |---|---|
@@ -614,11 +636,11 @@ Ayrıntılar ve diğer figürler: [docs/basarisizlik_analizi.md](docs/basarisizl
 
 ### 9.1 Takvim
 
-| Hafta | Tarih | Hedef |
-|---|---|---|
-| 1 | 30 Kas – 6 Ara | Altyapı + Reeds–Shepp, Hybrid A\*, RRT\* çalışır halde. **6 Ara: birleştirme** |
-| 2 | 7 – 13 Ara | Pure Pursuit, smoothing, `run_experiments.py`, deney matrisinin koşulması |
-| 3 | 14 – 18 Ara | Dinamik senaryo, başarısızlık analizi, grafikler, README, demo videosu |
+| Hafta | Tarih | Hedef | Durum (3 Ara) |
+|---|---|---|---|
+| 1 | 30 Kas – 6 Ara | Altyapı + Reeds–Shepp, Hybrid A\*, RRT\* çalışır halde. **6 Ara: birleştirme** | Tamamlandı; birleştirme 3 Ara'da yapıldı |
+| 2 | 7 – 13 Ara | Pure Pursuit, smoothing, `run_experiments.py`, deney matrisinin koşulması | Erken tamamlandı (2 Ara) |
+| 3 | 14 – 18 Ara | Dinamik senaryo, başarısızlık analizi, grafikler, README, demo videosu | Demo videosu ve tartışma (8.6) dışında tamamlandı |
 
 ```mermaid
 gantt
@@ -626,15 +648,15 @@ gantt
     title Proje Zaman Planı
     section Hafta 1
     Altyapı (iskelet)           :done, a0, 2026-11-30, 1d
-    Reeds–Shepp + Hybrid A*     :a1, 2026-11-30, 7d
-    RRT*                        :a2, 2026-11-30, 7d
+    Reeds–Shepp + Hybrid A*     :done, a1, 2026-11-30, 7d
+    RRT*                        :done, a2, 2026-11-30, 7d
     Birleştirme                 :milestone, m1, 2026-12-06, 0d
     section Hafta 2
-    Pure Pursuit + smoothing    :b1, 2026-12-07, 5d
-    Deneyler (run_experiments)  :b2, 2026-12-09, 5d
+    Pure Pursuit + smoothing    :done, b1, 2026-12-07, 5d
+    Deneyler (run_experiments)  :done, b2, 2026-12-09, 5d
     section Hafta 3
-    Dinamik yeniden planlama    :c1, 2026-12-14, 3d
-    Başarısızlık analizi        :c2, 2026-12-14, 4d
+    Dinamik yeniden planlama    :done, c1, 2026-12-14, 3d
+    Başarısızlık analizi        :done, c2, 2026-12-14, 4d
     README + demo               :c3, 2026-12-16, 3d
     Teslim                      :milestone, m2, 2026-12-18, 0d
 ```
