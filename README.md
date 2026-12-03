@@ -679,4 +679,4 @@ Ayrıntılı liste ve notlar: [references/README.md](references/README.md)
 
 ## Lisans
 
-MIT (LICENSE dosyası: TODO). PythonRobotics'ten uyarlanan kodlar da MIT lisanslıdır ve kaynak notlarıyla belirtilir.
+MIT, bkz. [LICENSE](LICENSE). PythonRobotics'ten uyarlanan kodlar da MIT lisanslıdır ve kaynak notlarıyla belirtilir.
