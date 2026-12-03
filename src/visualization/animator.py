@@ -98,13 +98,22 @@ def animate_path(
     save_path: str | FsPath | None = None,
     show: bool = True,
     overlay: DynamicOverlay | None = None,
+    frame_stride: int = 1,
+    figsize: tuple[float, float] = (10, 6),
+    dpi: int = 100,
+    view: tuple[float, float, float, float] | None = None,
 ) -> FuncAnimation:
     """Animate the vehicle following ``path`` (each PathPoint is one frame).
 
     ``reference`` (e.g. the planner output) is drawn as a dashed line under the
-    driven trajectory. The vehicle turns red on collision.
+    driven trajectory. The vehicle turns red on a REAL collision (non-inflated
+    footprint; the safety margin is a planning device).
+
+    ``frame_stride`` > 1 draws every n-th pose (plus the last one) and plays faster by
+    the same factor; with ``figsize`` / ``dpi`` it keeps README GIFs small. ``view``
+    = (x_min, x_max, y_min, y_max) zooms the axes (default: the whole workspace).
     """
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=figsize)
     overlay = overlay or DynamicOverlay()
     dyn_ids = {id(poly) for _, poly in overlay.obstacles}
     initial_goal = overlay.goals[0][1] if overlay.goals else None
@@ -140,9 +149,10 @@ def animate_path(
                    bbox=dict(boxstyle="round", facecolor="white", alpha=0.8))
     ax.legend(loc="upper right")
     ax.set_title(title or f"Scenario: {env.name}")
-
-    xs: list[float] = []
-    ys: list[float] = []
+    if view is not None:
+        ax.set_xlim(view[0], view[1])
+        ax.set_ylim(view[2], view[3])
+    fig.tight_layout()
 
     def update(i: int):
         for frame, patch in dyn_patches:
@@ -156,10 +166,8 @@ def animate_path(
                 ref_line.set_data([p[0] for p in ref], [p[1] for p in ref])
         x, y, yaw, direction = path[i]
         state = (x, y, yaw)
-        xs.append(x)
-        ys.append(y)
-        trail.set_data(xs, ys)
-        collided = env.is_collision(state)
+        trail.set_data([p[0] for p in path[: i + 1]], [p[1] for p in path[: i + 1]])
+        collided = env.is_collision(state, margin=0.0)
         color = COLLISION_COLOR if collided else (FORWARD_COLOR if direction >= 0 else REVERSE_COLOR)
         body.set_xy(list(vehicle_polygon(state, env.params).exterior.coords))
         body.set_facecolor(color)
@@ -173,18 +181,17 @@ def animate_path(
         )
         return body, trail, heading, info
 
-    def init():
-        xs.clear()
-        ys.clear()
-        return body, trail, heading, info
-
-    anim = FuncAnimation(fig, update, frames=len(path), init_func=init,
-                         interval=max(1, int(dt * 1000)), blit=False, repeat=False)
+    stride = max(1, int(frame_stride))
+    frames = list(range(0, len(path), stride))
+    if frames[-1] != len(path) - 1:
+        frames.append(len(path) - 1)
+    anim = FuncAnimation(fig, update, frames=frames, interval=max(1, int(dt * 1000)),
+                         blit=False, repeat=False)
 
     if save_path is not None:
         save_path = FsPath(save_path)
         save_path.parent.mkdir(parents=True, exist_ok=True)
-        anim.save(save_path, writer=PillowWriter(fps=max(1, int(round(1.0 / dt)))))
+        anim.save(save_path, writer=PillowWriter(fps=max(1, int(round(1.0 / dt)))), dpi=dpi)
         print(f"Animation saved to {save_path}")
     if show:
         plt.show()
