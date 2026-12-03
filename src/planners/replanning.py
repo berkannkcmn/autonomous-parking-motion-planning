@@ -299,11 +299,18 @@ class ReplanningExecutor:
             if self.controller is None and s_cur >= ref.length - 1e-9:
                 ok = self._at_goal(state, env.goal)
                 return result(ok, "" if ok else "goal_not_reached")
-            if self.controller is not None and self._at_goal(state, env.goal):
-                return result(True, "")
-            finished = getattr(self.controller, "is_finished", None)
-            if callable(finished) and finished(state, ref.path):
-                return result(False, "goal_not_reached")  # stopped outside the tolerance
+            if self.controller is not None:
+                # Drive until the controller has finished the reference (vehicle stopped at
+                # its end), THEN check the tolerance -- same rule as run_experiments.py.
+                # Stopping as soon as the tolerance is entered would end a still-moving
+                # manoeuvre and report an error of ~the tolerance itself.
+                finished = getattr(self.controller, "is_finished", None)
+                if callable(finished):
+                    if finished(state, ref.path):
+                        ok = self._at_goal(state, env.goal)
+                        return result(ok, "" if ok else "goal_not_reached")
+                elif self._at_goal(state, env.goal):  # controller without a finish test
+                    return result(True, "")
 
             # ---- move one step
             if self.controller is None:
