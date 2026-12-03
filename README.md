@@ -29,12 +29,12 @@ Otonom bir aracın 2B sanal bir park alanında, başlangıç konumundan hareket 
 
 | Ad Soyad | Öğrenci No | Rol |
 |---|---|---|
-| Berkan Kocaman | 032390043 | TODO (Kişi A / B / C) |
-| Muhammed Celil Ayhan | 032390059 | TODO |
-| Umut Çalışkan | 032390066 | TODO |
-| Hasan Emre Kartal | 032390081 | TODO |
+| Berkan Kocaman | 032390043 | Kişi A: Reeds–Shepp, Hybrid A\*, dinamik yeniden planlama |
+| Muhammed Celil Ayhan | 032390059 | Kişi B: RRT\*, smoothing, sonuç grafikleri ve karşılaştırma |
+| Umut Çalışkan | 032390066 | Kişi C: ortam, araç modeli, Pure Pursuit, deney betiği |
+| Hasan Emre Kartal | 032390081 | Kişi D: metrikler, başarısızlık analizi, README ve demo |
 
-> **TODO:** Ekip 4 kişidir. Üyelerin Kişi A/B/C/D rollerine eşleştirilmesi netleştirilecek (görev tanımları için bkz. [CLAUDE.md](CLAUDE.md)).
+Görev tanımları ve ilgili dosyalar için bkz. [CLAUDE.md](CLAUDE.md), "Görev dağılımı".
 
 ---
 
