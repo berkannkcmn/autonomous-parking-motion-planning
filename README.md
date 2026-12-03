@@ -643,7 +643,7 @@ Dar geometride Hybrid A\*, geniş geometride iki planlayıcı eşit başarılı;
 - **Mesafe cezası ↔ vites değişimi ↔ süre.** Yumuşak mesafe cezası geniş geometrilerde en küçük mesafeyi 0.4–17 cm'den 21–27 cm'ye çıkardı; planlama süresi ~%20 arttı. Dar geometride ceza vites değişimi cezasıyla yarışıyor: planlayıcı fazladan bir vites değişimi yerine yakın geçmeyi seçiyor. 3.5 m koridorda bu yüzden sürüşte mesafe 0.7 cm'ye iniyor.
 - **Hesaplama süresi ↔ başarı (RRT\*).** İterasyon sınırını 3000'den 10 000'e çıkarmak başarıyı %70'ten %84'e çıkarıyor, ama süreyi ~5 katına (2 s → 10 s) çıkarıyor. Yol maliyeti değişmiyor (bölüm 7.4).
 - **Çözünürlük ↔ süre (Hybrid A\*).** Kaba→ince strateji önce 0.5 m'lik adımlarla arıyor, gerekirse 0.2 m'ye iniyor. Dik parkta 8–10 kat hız kazandırıyor; maliyet ve mesafe ince çözünürlükle aynı.
-- **Planlama süresi dinamik durumda güvenliğe dönüşüyor.** Araç yeniden planlama süresince duruyor. Kaba→ince ile bu bekleme 0.15–0.32 s, saf Hybrid A\* ile 2.3 s, RRT\* ile 2.8–3.5 s.
+- **Planlama süresi dinamik durumda güvenliğe dönüşüyor.** Araç yeniden planlama süresince duruyor. Kaba→ince ile bu bekleme 0.14–0.30 s, saf Hybrid A\* ile 2.2 s, RRT\* ile 2.1–3.3 s (bölüm 8.4.1).
 - **Payı gevşetmek ↔ başarı.** Engel aracın payına girdiğinde payı başlangıçta gevşetmek, bu 7 durumun 7'sini çözdü. Bedeli, o yolların takip hatasına daha az pay bırakması.
 
 **3. Takip denetleyicisi planlanan yolun uygulanabilirliğini nasıl etkiliyor?**
@@ -664,7 +664,7 @@ Kinematik olarak uygulanabilir bir yol, kontrolcü onu sürebilmedikçe yeterli 
 | 3.5 m koridorlu dik park | Mesafe cezası vites cezasına yeniliyor: sürüşte engele 0.7 cm. RRT\* bu genişlikte yol bulamıyor. |
 | Park yerinin ağzına düşen yeni engel | Kaba→ince bile 16 konumda yeniden planlayamıyor (12 `exhausted`, 4 `timeout`). Hepsi park yerine giden "tek kapı" bölgesinde. |
 | Araca çok yakın düşen engel | Güvenlik payı aracın kendi konumunu "çarpışmalı" yapıyor (`start_in_collision`). Başlangıçta payı gevşetmek çözdü. |
-| Hedef kayması | Yeniden planlanan kısa son segmenti Pure Pursuit tolerans içinde bitiremiyor (1/20). RRT\* ilk planda 4/20 başarısız. |
+| Hedef kayması | Yeniden planlanan yolun 0.99 m'lik son S-eğrisi, Pure Pursuit'in kısa segment kuralının zayıflığını gösterdi (seed 18, yönelim 3.7°); kural daraltılınca çözüldü (0.44°). RRT\* ilk planda 4/20, yeniden planlamada 1/20 başarısız. |
 | Park yerinin kapanması | Beklenen başarısızlık: üç planlayıcı da 20/20 durumu `goal_in_collision` ile tanıyıp çarpmadan duruyor. |
 
 ---
@@ -722,6 +722,7 @@ gantt
 | 2026-12-03 | PR #1–#16 `main`'e birleştirildi. Yürütücüye `smoother` (her benimsenen yol smoothing'den geçer) ve başlangıçta güvenlik payı gevşetme (`relax_start_margin`) eklendi; dinamik deney smoothing ile yeniden koşuldu; `rrt_iteration_study.py`; 5 test | Engel haritasında payın içindeki 7 konumun 7'si de park etti (yeniden planlanıp park eden 25 → 32, %61 → %78). Smoothing dinamik sonuçları değiştirmedi; seed 18'in nedeni 0.99 m'lik son ileri segment. RRT\* 10 000 iterasyon: başarı %70 → %84, süre ~5 kat, maliyet aynı → varsayılan 3000 kaldı | Kısa son segment; RRT\*'ta ilk çözümden sonra iyileştirmeyi sınırlamak (Kişi B); final rapor, demo |
 | 2026-12-03 | Kısa son segment düzeltildi: Pure Pursuit'te uzun bakış (1.5 m) yalnızca tek yönlü dönen kısa segmentlerde, kısa S-eğrilerinde temel bakış (`short_lookahead_on_s_curves=False`); dinamik deney yeniden koşuldu; 2 test | Dinamik `parallel_goal_shift` seed 18: 3.7° → 0.44° (Hybrid A\* ve kaba→ince 60/60). Statik matris regresyon için yeniden koşuldu: park sonuçları aynı (343/360), yalnızca 2 koşuda yönelim hatası < 0.4° değişti. Süreler makine durumu yüzünden %15–35 farklı ölçüldüğü için yayımlanan statik tablo korundu | RRT\*'ta ilk çözümden sonra iyileştirmeyi sınırlamak (Kişi B); final rapor, demo |
 | 2026-12-03 | PR #18 birleştirildi, birleşmiş dallar temizlendi; README'deki eski bilgiler düzeltildi (test sayısı 149, Gantt şeması gerçekleşen tarihlere göre) | Teslim için açık iş: demo videosu | Demo videosu ve final README (Kişi D); RRT\* iyileştirme sınırı (Kişi B, isteğe bağlı) |
+| 2026-12-03 | README 8.6'daki iki eski bilgi düzeltildi: yeniden planlama süreleri bölüm 8.4.1 ile eşitlendi, "hedef kayması" satırı PR #18 sonrasına göre güncellendi | Teslim için açık iş: demo videosu | Demo videosu ve final README (Kişi D) |
 
 ---
 
