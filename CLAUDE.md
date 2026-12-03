@@ -22,6 +22,7 @@ Otonom bir araç, park etmiş araçlar ve dar alanlar arasında kendisine ayrıl
 - Referans implementasyon: PythonRobotics (AtsushiSakai, MIT). Uyarlanan her dosyanın başına kaynak dosya, lisans ve değişiklikler yazılır (stub'larda şablon var). Ayrıca README bölüm 06'daki tabloya eklenir.
 - Windows + Linux karışık ekip: dosya yolları için **her zaman `pathlib`** kullanılır; mutlak/kişisel yol yazılmaz (`src/common/utils.py` içindeki `REPO_ROOT`, `SCENARIO_DIR`, `RESULTS_DIR` kullanılır).
 - Rastgelelik içeren her şey `seed` parametresi alır (`src/common/utils.set_seed`).
+- Güvenlik: Hybrid A\* mesafe cezası **ve** senaryolarda `safety_margin: 0.1` (ayak izi büyütme) birlikte kullanılır (ekip kararı 2026-12-02). `parallel_hard` boşluk oranı 1.3'tür. Deneylerde ana planlayıcı `hybrid_astar_c2f`; planlama süresi `hybrid_astar` için de raporlanır.
 - Birimler SI'dır (m, s, rad). **YAML senaryolarında yaw derece** cinsindendir ve yüklenirken radyana çevrilir.
 
 ## Ortak arayüz (`src/common/types.py`)
