@@ -164,6 +164,7 @@ Burada $w_{dir}$ geri gitmeye ek ceza katsayısı, $N_{switch}$ vites değişim 
 | Arama yönü | **Hedeften başlangıca**, sonra yol ters çevrilir | Sıkışık uç park yeridir. Oradan çıkıp açık alandaki başlangıca RS ile bağlanmak kolaydır (`parallel_hard`: hedeften 0.1 s, başlangıçtan zaman aşımı). Kinematik model zamanda tersinir olduğundan geçerlidir. |
 | Analitik genişleme | Her 5 genişlemede bir, 48 RS adayı maliyet sırasıyla | Çarpışmasız en ucuz aday kabul edilir |
 | Sonlandırma | İlk çözümden sonra açık listede daha ucuz düğüm kalmayana kadar devam | Dik parkta maliyeti ~%30 azaltır (2 → 1 vites değişimi) |
+| Mesafe cezası | Sürülen her metre için $20 \cdot (1 - d/0.3)^2$, $d$ = ayak izinin engele mesafesi (m) | Cezasız planlayıcı engellere mm düzeyinde yaklaşıyordu; ceza ile geniş geometrilerde en küçük mesafe 16–27 cm. Yumuşak terimdir, yolu yasaklamaz (bkz. `docs/basarisizlik_analizi.md` §3) |
 
 Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayısı, süre, maliyet ve başarısızlık nedenini tutar (deney ve başarısızlık analizi için).
 
@@ -513,6 +514,7 @@ gantt
 | 2026-11-30 | Hybrid A\* tamamlandı: hedeften arama, maliyet-duyarlı RS heuristic'i, analitik genişleme, optimuma kadar devam; `ParkingEnv`'e mesafe ızgaralı hızlı ön kontrol | 6/6 senaryo çözülüyor (paralel ~0.1 s, dik ≤ 2.7 s). İlk sürüm `parallel_hard`'da zaman aşımına düşüyordu, hedeften arama ile çözüldü. Büyük dolambaçlı açık alanlarda yavaş (~7 s) | Dinamik yeniden planlama (yeni engel / hedef kayması); Pure Pursuit gelince uçtan uca deneme |
 | 2026-11-30 | Dinamik yeniden planlama: `ReplanningExecutor` (yeni engel / hedef kayması / takip hatası tetikleyicileri), YAML `events:`, 3 dinamik senaryo, animasyonda beliren engeller ve değişen referans, `run_dynamic_demo.py`, 10 test | Olaylar ilk sürümde planlama süresini içeren saate bağlıydı ve tekrarlanabilir değildi; sürüş zamanına taşındı. Kontrolcü modu sahte bir kontrolcüyle test edildi, Pure Pursuit ile henüz denenmedi | Pure Pursuit gelince kapalı döngü deneme; başarısızlık analizi için engel konumu taraması |
 | 2026-11-30 | Başarısızlık analizi altyapısı ve ilk sonuçlar (`failure_analysis.py`, `failure_plots.py`, `scenario_builder.py`), rapor `docs/basarisizlik_analizi.md` | Analiz, Hybrid A\* maliyetinde bir hata ortaya çıkardı (direksiyon cezası primitive başınaydı → metre başına yapıldı). Tek seferlik süre ölçümleri ~2.5 kat gürültülü → medyan kullanılıyor. **Ekip kararı gerekli:** güvenlik payı 0 mı 0.1 m mi? | Ekip kararı; mesafe maliyeti (Voronoi alanı); kaba→ince çözünürlük; RRT\* ve Pure Pursuit gelince analizlerin tekrarı |
+| 2026-11-30 | Hybrid A\*'a yumuşak mesafe cezası (varsayılan açık); analizler yeniden koşuldu, rapor güncellendi | 6 senaryonun 5'inde en küçük mesafe 0.6–17 cm → 21–27 cm. Dar geometrilerde (paralel ≤ 1.35, koridor < 4.25 m) hâlâ cm düzeyinde: ceza vites değişimi cezasıyla yarışıyor. **Ekip kararı hâlâ açık:** yalnızca ceza mı, + 0.1 m pay mı? | Ekip kararı; kaba→ince çözünürlük; Pure Pursuit ile kapalı döngü |
 
 ---
 

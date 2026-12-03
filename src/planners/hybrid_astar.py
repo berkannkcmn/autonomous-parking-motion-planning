@@ -25,6 +25,11 @@ RS curve is far easier than the opposite (parallel_hard: 112 ms vs. timeout). Th
 valid because the kinematic model is time-reversible. ``back_cost`` is applied to the
 motion that is reverse in the FINAL path, so costs are identical in both directions.
 
+Optional clearance cost (``clearance_cost`` > 0): every metre driven with footprint
+clearance d < clearance_safe_dist costs clearance_cost * (1 - d / clearance_safe_dist)^2
+extra, for primitives (evaluated at the end pose) and for the RS tail (every sample).
+The heuristic ignores it, so it stays a lower bound w.r.t. this term.
+
 Heuristic: weight * max(h_RS, h_2D)
     h_RS : Reeds-Shepp length ignoring obstacles (respects kinematics)
     h_2D : 8-connected Dijkstra distance from the goal on a grid whose obstacles are
@@ -82,6 +87,14 @@ class HybridAStarConfig:
     # h_RS = cost of the cheapest RS candidate under THIS cost function (reverse factor,
     # gear changes) instead of the plain RS length. Much tighter, not strictly admissible.
     cost_aware_rs_heuristic: bool = True
+    # Soft clearance cost (README §3.4 "engellere yakınlık"): per metre driven,
+    #   clearance_cost * max(0, 1 - d / clearance_safe_dist)^2,  d = footprint clearance.
+    # 0 disables it. Unlike a safety margin it never forbids a path, so tight slots stay
+    # solvable; it only makes hugging obstacles expensive.
+    # Default (20, 0.3 m) raised the minimum clearance on 5 of 6 scenarios from 0.4-17 cm to
+    # 21-27 cm at ~ +20 % planning time; see docs/basarisizlik_analizi.md.
+    clearance_cost: float = 20.0
+    clearance_safe_dist: float = 0.3  # [m]
     max_iterations: int = 50_000
     time_limit_s: float | None = 30.0
 
@@ -230,23 +243,51 @@ class HybridAStarPlanner:
             prev_dir, prev_steer = d, steer
         return cost
 
+    def _clearance_penalty_rate(self, d: float) -> float:
+        """Extra cost per metre at footprint clearance ``d``."""
+        cfg = self.config
+        if cfg.clearance_cost <= 0.0 or d >= cfg.clearance_safe_dist:
+            return 0.0
+        return cfg.clearance_cost * (1.0 - d / cfg.clearance_safe_dist) ** 2
+
+    def _path_clearance_penalty(self, path: Path, env: ParkingEnv) -> float:
+        if self.config.clearance_cost <= 0.0:
+            return 0.0
+        total = 0.0
+        for a, b in zip(path, path[1:]):
+            ds = math.hypot(b[0] - a[0], b[1] - a[1])
+            if ds > 0.0:
+                total += ds * self._clearance_penalty_rate(env.min_clearance(b[:3]))
+        return total
+
     def _try_analytic(
         self, node: _Node, goal: State, env: ParkingEnv, budget: float = math.inf
     ) -> tuple[float, Path] | None:
-        """Cheapest collision-free RS connection whose total cost is below ``budget``."""
+        """Cheapest collision-free RS connection whose total cost is below ``budget``.
+
+        Candidates are visited in order of their cost WITHOUT the clearance term (a lower
+        bound); once that bound exceeds the best full cost found, the rest is skipped.
+        """
         cfg = self.config
         cands = all_reeds_shepp_paths(node.pose, goal, self.params.max_curvature)
         scored = sorted(
             ((self._rs_candidate_cost(rs, node), rs) for rs in cands[: cfg.analytic_max_candidates]),
             key=lambda item: item[0],
         )
+        best: tuple[float, Path] | None = None
         for cost, rs in scored:
-            if node.g + cost >= budget:
+            limit = min(budget, node.g + best[0]) if best is not None else budget
+            if node.g + cost >= limit:
                 break
             path = sample_rs_path(rs, node.pose, self.params.max_curvature, cfg.motion_resolution)
-            if env.is_path_collision_free(path):
-                return cost, path
-        return None
+            if not env.is_path_collision_free(path):
+                continue
+            full = cost + self._path_clearance_penalty(path, env)
+            if node.g + full < limit:
+                best = (full, path)
+            if cfg.clearance_cost <= 0.0:
+                break  # without the clearance term the first free candidate is the cheapest
+        return best
 
     def _reconstruct(self, nodes: list[_Node], last: int, tail: Path) -> Path:
         chain: list[_Node] = []
@@ -372,6 +413,8 @@ class HybridAStarPlanner:
                 if child_key in closed:
                     continue
                 g = node.g + self._edge_cost(node, steer, direction)
+                if cfg.clearance_cost > 0.0:
+                    g += cfg.step_length * self._clearance_penalty_rate(env.min_clearance(pose))
                 if g >= best_g.get(child_key, math.inf):
                     continue
                 best_g[child_key] = g
