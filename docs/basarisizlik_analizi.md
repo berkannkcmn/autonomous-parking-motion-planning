@@ -318,7 +318,7 @@ RRT\*'ın dar geometrideki bütün başarısızlıkları `max_iterations` ile bi
 4. ~~RRT\* ile analizler~~ → bölüm 7.1–7.2 (10 seed). Engel haritası ve ablasyon RRT\* için koşulmadı.
 5. ~~Başlangıç pozunda payı gevşetmek~~ → uygulandı (bölüm 7.3): 7 konumun 7'si park etti. Daha sıkı sürüm: payı yalnızca başlangıç çevresinde gevşetmek.
 6. ~~RRT\* iterasyon sınırının etkisi~~ → bölüm 7.4: 10 000 iterasyonla başarı %70 → %84, süre ~5 kat. Önerilen: ilk çözümden sonra iyileştirmeyi sınırlamak.
-7. Kısa son segment: hedef kayması seed 18'de yeniden planlanan yolun son ileri segmenti 0.99 m. Pure Pursuit yönelimi düzeltemiyor (3.7°). Planlayıcıda son segmente asgari uzunluk ya da kontrolcüde son segment için özel bir yaklaşım denenebilir.
+7. Kısa son segment (**çözüldü**): hedef kayması seed 18'de yeniden planlanan yolun son ileri segmenti 0.99 m'lik bir S-eğrisiydi (tam sağ → tam sol). Kısa segmentler için kullanılan 1.5 m bakış noktası segment sonunun ötesindeki yay devamına düştüğünden eğrinin ilk yarısı yok sayılıyor, yönelim hatası 3.7° kalıyordu. Uzun bakış artık yalnızca tek yönlü dönen kısa segmentlerde kullanılıyor: 3.7° → 0.44°. Statik 360 koşuda park sonuçları değişmedi.
 
 ## Ek A: Analiz sırasında bulunan hata
 

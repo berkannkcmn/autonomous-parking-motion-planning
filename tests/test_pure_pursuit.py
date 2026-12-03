@@ -1,9 +1,13 @@
 import math
 
+import numpy as np
 import pytest
 
 from src.common.utils import wrap_angle
-from src.control.pure_pursuit import PurePursuitConfig, PurePursuitController, split_segments
+from src.control.pure_pursuit import PurePursuitConfig, PurePursuitController, is_s_curve, split_segments
+from src.environment.scenario_builder import random_start
+from src.metrics.metrics import final_errors
+from src.optimization.smoothing import smooth_path
 from src.environment.parking_env import ParkingEnv
 from src.planners.coarse_to_fine import CoarseToFinePlanner
 from src.planners.reeds_shepp import reeds_shepp_path
@@ -154,3 +158,30 @@ def test_parks_from_hard_random_starts(name, start):
 def test_hard_starts_fail_without_the_fixes():
     old = PurePursuitConfig(steer_preview=0.0, short_lookahead=0.5)
     assert sum(not drive_from(n, s, old)[0] for n, s in HARD_STARTS) >= 2
+
+
+# ------------------------------------------------------------ short S-curves
+def test_is_s_curve():
+    tol = 0.05
+    assert not is_s_curve(np.radians([35.0, 35.0, 35.0]), tol)  # one-way arc
+    assert not is_s_curve(np.radians([0.0, 1.0, -1.0]), tol)  # straight (noise)
+    assert is_s_curve(np.radians([-35.0, -35.0, 17.5]), tol)
+
+
+def goal_shift_seed_18(cfg):
+    """dynamic/parallel_goal_shift from random start seed 18: the re-planned path ends
+    with a 0.99 m forward S-curve (full right, then full left lock)."""
+    env, events = load_dynamic_scenario("dynamic/parallel_goal_shift")
+    env.start = random_start(env, np.random.default_rng(18))
+    ctrl = PurePursuitController(cfg, env.params)
+    res = ReplanningExecutor(CoarseToFinePlanner(), ctrl, smoother=smooth_path).run(env, events)
+    _, yaw_err = final_errors(res.driven[-1][:3], res.final_goal)
+    return res, yaw_err
+
+
+def test_short_s_curve_keeps_base_lookahead():
+    res, yaw_err = goal_shift_seed_18(PurePursuitConfig())
+    assert res.success, res.failure_reason
+    assert yaw_err < 1.5
+    old, old_err = goal_shift_seed_18(PurePursuitConfig(short_lookahead_on_s_curves=True))
+    assert not old.success and old_err > 3.0  # the old rule: 3.7 deg
