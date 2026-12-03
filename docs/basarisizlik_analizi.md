@@ -19,7 +19,7 @@
 | 5 | Dinamik engelde başarısızlıklar park yerinin ağzında toplanıyor | Hedefi bloke etmeyen, yol üzerindeki 29 engel konumunun 20'sinde yeniden planlama başarılı (%69). |
 | 6 | Tasarım kararlarının etkisi ölçüldü | Hedeften arama ve 0.2 m primitive `parallel_hard` için zorunlu. Maliyet-duyarlı heuristic aramayı belirgin hızlandırıyor. |
 | 7 | Kaba → ince çözünürlük uygulandı (`hybrid_astar_c2f`) | Dik park easy/medium'da 8–10 kat hız; maliyet ve en küçük mesafe ince çözünürlükle aynı. |
-| 8 | Kapalı döngüde takip bir başarısızlık kaynağı değil | Yol bulunan her koşu park etti: tarama noktalarında 34/34 (Hybrid A\*), 288/288 (RRT\*). Tek riskli durum 3.5 m koridor (sürüşte 0.8 cm). |
+| 8 | Kapalı döngüde takip bir başarısızlık kaynağı değil | Yol bulunan her koşu park etti: tarama noktalarında 34/34 (Hybrid A\*), 288/288 (RRT\*). Tek riskli durum 3.5 m koridor (sürüşte 0.7 cm). |
 | 9 | Dar geometride RRT\* Hybrid A\*'ın gerisinde | Paralel: RRT\* 1.275'ten, Hybrid A\* 1.25'ten itibaren çözüyor; 1.275–1.35'te RRT\* %60–70. Dik: koridor < 4.75 m'de RRT\* %0–90, Hybrid A\* %100. |
 | 10 | Güvenlik payının dinamik durumda yan etkisi | Yakına düşen bir engel paya girince planlayıcı aracın bulunduğu yerden plan yapamıyor (7 konum). |
 
@@ -237,7 +237,7 @@ Park yeri 1.4 × araç eni, koridor 3.5–8 m. `hybrid_astar_c2f` süreleri 3 te
 
 | Koridor | Hybrid A\* (kaba→ince) | RRT\* (10 seed): yol bulundu / park etti |
 |---|---|---|
-| 3.50 m | ✓ 7 vites · 4.2 s · planda 14.5 cm, **sürüşte 0.8 cm** | 0 / 0 |
+| 3.50 m | ✓ 7 vites · 4.2 s · planda 14.5 cm, **sürüşte 0.7 cm** | 0 / 0 |
 | 3.75 m | ✓ 3 vites · 3.9 s · 10.4 cm / 18.3 cm | 1 / 1 |
 | 4.00 m | ✓ 3 vites · 0.26 s | 5 / 5 |
 | 4.25–4.50 m | ✓ 1–3 vites · 0.18–0.25 s | 8–9 / 8–9 |
@@ -246,7 +246,9 @@ Park yeri 1.4 × araç eni, koridor 3.5–8 m. `hybrid_astar_c2f` süreleri 3 te
 **Gözlemler**
 
 - **Hybrid A\* her genişlikte park etti (19/19).** RRT\* < 4.75 m koridorda belirgin şekilde geride: 3.5 m'de 0/10, 4.0 m'de 5/10. Başarısızlıkların hepsi yine planlamada (`max_iterations`). Yol bulunan bütün RRT\* koşuları (163/163) park etti.
-- **Kapalı döngünün tek riskli noktası 3.5 m koridor.** Hybrid A\*'ın 7 vites değişimli yolu planda 14.5 cm mesafeli. Pure Pursuit bu yolu sürerken araç engele **0.8 cm**'ye kadar yaklaştı ama değmedi. Kısa ileri/geri segmentlerde takip hatası 0.1 m payın neredeyse tamamını tüketiyor. Diğer bütün genişliklerde sürüşteki en küçük mesafe ≥ 17.9 cm.
+- **Kapalı döngünün tek riskli noktası 3.5 m koridor.** Hybrid A\*'ın 7 vites değişimli yolu planda 14.5 cm mesafeli. Smoothing bu yolu 5 vites değişimine indiriyor (planda 15.1 cm). Pure Pursuit bu yolu sürerken araç engele **0.7 cm**'ye kadar yaklaştı ama değmedi. Bu değer her simülasyon adımında ölçüldü; taramanın CSV'si her ikinci pozu örneklediği için orada 0.8 cm yazıyor. Kısa ileri/geri segmentlerde takip hatası 0.1 m payın neredeyse tamamını tüketiyor. Diğer bütün genişliklerde sürüşteki en küçük mesafe ≥ 17.9 cm.
+
+![3.5 m koridorda en yakın geçiş](../assets/close_call_aisle_3.5m.png)
 - **RRT\* engellere daha yakın geçiyor.** Planlanan yollarda en küçük mesafe 10–11.5 cm: RRT\* yalnızca sert payı biliyor, mesafe cezası yok. Hybrid A\*'ta ≥ 4 m koridorda 15–25 cm. Sürüşte RRT\*'ın en küçük mesafesi 9.8 cm. Takip hatası bu yollarda da bir sorun çıkarmadı.
 - **Paylı ve paysız karşılaştırma (bölüm 4).** 0.1 m pay dar koridoru pahalılaştırıyor. 3.5 m'de vites değişimi 3'ten 7'ye çıkıyor. Süre 9.8 s'den 4.2 s'ye düşüyor; bunun bir kısmı kaba→ince'den, bir kısmı payla daralan arama uzayından geliyor. ≥ 4 m'de kaba→ince her yerde < 0.5 s.
 - **RRT\*'ın planlama süresi koridor genişledikçe artıyor** (medyan 1.4 s → 3.6 s). Açık alan büyüdükçe 3000 iterasyonun her biri daha çok bağlantı ve rewire denemesi yapıyor. Hybrid A\*'ta da en geniş koridorlarda süre biraz artıyor (0.11 s → 0.45 s).
@@ -288,7 +290,7 @@ Bölüm 5'teki engel haritası Pure Pursuit ile tekrarlandı: `hybrid_astar_c2f`
 
 1. ~~Güvenlik payı kararı~~ → (b) mesafe cezası + 0.1 m pay, uygulandı (bölüm 3.1). Bölüm 1, 4, 5 ve 6 taramaları yeni varsayılanlarla yeniden koşulabilir (`--margin 0.1`).
 2. ~~**Kaba → ince** çözünürlük stratejisi~~ → uygulandı (bölüm 6.1); deneylerde ana planlayıcı.
-3. ~~Pure Pursuit ile kapalı döngü~~ → bölüm 7. Takipte hiç çarpışma olmadı; en kritik durum 3.5 m koridor (0.8 cm).
+3. ~~Pure Pursuit ile kapalı döngü~~ → bölüm 7. Takipte hiç çarpışma olmadı; en kritik durum 3.5 m koridor (0.7 cm).
 4. ~~RRT\* ile analizler~~ → bölüm 7.1–7.2 (10 seed). Engel haritası ve ablasyon RRT\* için koşulmadı.
 5. Başlangıç pozunda payı gevşetmek (bölüm 7.3, 7 konum).
 6. RRT\* iterasyon sınırının dar boşluklardaki etkisi (örneğin 3000 → 10 000).
