@@ -444,6 +444,13 @@ python simulation/run_experiments.py --summarize-only                  # runs.cs
 
 Çıktılar `results/experiments/`: `runs.csv` (koşu başına bütün metrikler), `summary.csv`, `summary.md` (bölüm 8.4 tablosu), `meta.json` (bilgisayar, Python sürümü, ayarlar).
 
+Dinamik senaryoların deneyi (bölüm 8.4.1) → `results/dynamic/`:
+
+```bash
+python simulation/run_dynamic_experiments.py                          # 3 senaryo × 3 planlayıcı × 20 seed
+python simulation/run_dynamic_experiments.py --summarize-only
+```
+
 README görselleri (GIF'ler ve figürler, bölüm 8.5) `assets/` klasörüne üretilir:
 
 ```bash
@@ -473,7 +480,7 @@ python simulation/make_figures.py all          # veya: gifs | overview | compare
 Ek deneyler:
 
 - **Geometri hassasiyeti:** Paralel parkta boşluk oranı (1.05–1.60), dik parkta koridor genişliği (3.5–8 m) taranarak üç planlayıcının yol bulma ve kapalı döngüde park etme oranı, vites değişimi ve en küçük mesafe ölçüldü (RRT\* 10 seed). Sonuçlar: [docs/basarisizlik_analizi.md, bölüm 7](docs/basarisizlik_analizi.md#7-kapalı-döngü-ve-rrt-ile-tekrar-2026-12-03).
-- **Dinamik durum:** `simulation/scenarios/dynamic/` altındaki senaryolar; ölçülenler: yeniden planlama sayısı, yeniden planlama süresi (ms), başarı. Engel konumu/zamanı ve hedef kayma miktarı taranarak genişletilebilir (TODO).
+- **Dinamik durum:** `simulation/scenarios/dynamic/` altındaki 3 senaryo × 3 planlayıcı × 20 rastgele başlangıç, Pure Pursuit ile kapalı döngü (`simulation/run_dynamic_experiments.py`, sonuçlar bölüm 8.4.1). Engel konumunun etkisi ayrıca 374 konumluk bir haritayla tarandı ([docs/basarisizlik_analizi.md, bölüm 7.3](docs/basarisizlik_analizi.md)).
 - **Başarısızlık analizi:** `simulation/failure_analysis.py` (boşluk oranı ve koridor taramaları, dinamik engel konum haritası, Hybrid A\* ablasyonu, çözünürlük deneyi). Bulgular ve figürler: **[docs/basarisizlik_analizi.md](docs/basarisizlik_analizi.md)**. Öne çıkanlar: `exhausted` sonuçları fiziksel imkânsızlık değil; planlayıcı engellere mm düzeyinde yaklaşıyor (maliyette mesafe terimi yok); 0.1 m güvenlik payıyla eski `parallel_hard` (1.2) çözülemez hale geliyordu. **Ekip kararı (2026-12-02):** mesafe cezası + 0.1 m güvenlik payı bütün senaryolarda açık, `parallel_hard` 1.3'e genişletildi; deneylerde ana planlayıcı `hybrid_astar_c2f`.
 
 Zaman metrikleri **tek bir bilgisayarda** ölçülür: Intel Core 12. nesil (Family 6 Model 154), Windows 11, Python 3.12.10 (`results/experiments/meta.json`).
@@ -523,6 +530,37 @@ Zaman metrikleri **tek bir bilgisayarda** ölçülür: Intel Core 12. nesil (Fam
 - **Takip:** 360 koşunun hiçbirinde çarpışma yok. Planlanan 359 yolun 358'i tolerans içinde park etti; tek istisna saf Hybrid A\*'ın bir `parallel_easy` koşusu (`goal_not_reached`). RMS takip hatası 2.4–3.4 cm; 0.1 m güvenlik payı bu hatayı rahatça karşılıyor.
 - **Yol kalitesi:** Hybrid A\* yolları dik parkta daha kısa (18.2–18.7 m, RRT\* 18.9–19.8 m) ve engellere daha uzak (0.22–0.25 m, RRT\* 0.17–0.21 m). RRT\* paralel parkta biraz daha az yönelim hatası bırakıyor (0.3° / 1–1.7°). Bunun sebebi, eğriliği %90'da tutarak kontrolcüye pay bırakması.
 - **Süre:** RRT\* süre bütçesinin çoğunu yolu iyileştirmeye harcadığı için (10 s / 3000 iterasyon) medyan 0.6–4 s. Paralel hard'daki düşük medyan, erken tükenen başarısız koşulardan geliyor.
+
+### 8.4.1 Dinamik senaryolar
+
+3 dinamik senaryo × 3 planlayıcı × **20 rastgele başlangıç** = 180 koşu, 2026-12-03, aynı bilgisayar, seri koşu. Olaylar YAML'daki **sürüş zamanında** tetiklenir. Araç planlama sırasında bekler. Kontrolcü Pure Pursuit'tir. Beklenen sonuç:
+- `parallel_goal_shift` ve `perpendicular_obstacle`: araç, çarpışmadan ve son poz 0.1 m / 3° içinde olacak şekilde park eder.
+- `parallel_blocked_slot`: engel hedef pozun üstüne düşer, yani görev imkânsızdır. Beklenen davranış, aracın `goal_in_collision` ile durmasıdır.
+
+"Yeniden planlama" sütunu, yeniden planlanan koşulardaki en uzun yeniden planlama süresinin medyanıdır. Hata sütunları park eden koşuların ortalamasıdır. Ham veri: `results/dynamic/runs.csv`.
+
+| Senaryo | Beklenen | Planlayıcı | Beklenen sonuç (%) | Yeniden planlanan koşu (%) | Yeniden planlama (ms, medyan) | İlk planlama (ms, medyan) | Konum hatası (m) | Yönelim hatası (°) | Min. mesafe (m) | Çarpışma | Beklenmeyen sonuçlar |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| parallel_goal_shift | park | Hybrid A\* (kaba→ince) | 95 | 100 | 277 | 323 | 0.025 | 1.14 | 0.10 | 0 | goal_not_reached x1 |
+| parallel_goal_shift | park | RRT\* | 75 | 80 | 4386 | 1717 | 0.014 | 0.54 | 0.12 | 0 | initial_plan_failed:max_iterations x4; replan_failed:max_iterations x1 |
+| parallel_goal_shift | park | Hybrid A\* | 95 | 100 | 232 | 270 | 0.025 | 1.14 | 0.10 | 0 | goal_not_reached x1 |
+| perpendicular_obstacle | park | Hybrid A\* (kaba→ince) | 100 | 95 | 436 | 399 | 0.012 | 0.07 | 0.17 | 0 | – |
+| perpendicular_obstacle | park | RRT\* | 100 | 90 | 6800 | 7002 | 0.014 | 0.56 | 0.10 | 0 | – |
+| perpendicular_obstacle | park | Hybrid A\* | 100 | 70 | 4652 | 3339 | 0.012 | 0.12 | 0.17 | 0 | – |
+| parallel_blocked_slot | dur | Hybrid A\* (kaba→ince) | 100 | 100 | 0 | 80 | – | – | 0.28 | 0 | – |
+| parallel_blocked_slot | dur | RRT\* | 100 | 100 | 0 | 5709 | – | – | 0.28 | 0 | – |
+| parallel_blocked_slot | dur | Hybrid A\* | 100 | 100 | 0 | 246 | – | – | 0.28 | 0 | – |
+
+**Bulgular**
+
+- **180 koşunun hiçbirinde çarpışma yok.** Park yeri kapandığında üç planlayıcı da 20/20 durumu doğru tanıyıp duruyor (`goal_in_collision`).
+- **Hybrid A\* (kaba→ince) 59/60 beklenen sonuç.** Tek istisna `parallel_goal_shift` seed 18:
+  - Araç 4.3 cm konum hatasıyla duruyor, ama yönelim hatası 3.7°, yani 3°'lik toleransın dışında.
+  - Saf Hybrid A\* aynı yolu bulup aynı sonucu veriyor; bu, yeni hedefe yeniden planlanan kısa manevranın bir takip hatası.
+  - Not: yürütücü yeniden planlanan yolu smoothing'den geçirmiyor, statik deneyler geçiriyor.
+- **RRT\* hedef kaymasında 15/20.** Başarısızlıkların hepsi planlamada (`max_iterations`): 4'ü ilk planda, 1'i yeniden planlamada. Engel senaryosunda 20/20.
+- **Yeniden planlama süresi asıl farkı yaratıyor.** Araç planlanırken bekliyor. Kaba→ince ile bu bekleme 0.3–0.4 s; saf Hybrid A\* ile dik parktaki engelde 4.7 s, RRT\* ile 4.4–6.8 s. Gerçek bir araçta bu fark, engel karşısında birkaç saniye durmak demek.
+- **Rastgele başlangıç olayın etkisini değiştiriyor:** dik parktaki engel, başlangıca göre koşuların %70–95'inde yolu kesiyor.
 
 ### 8.5 Örnek çıktılar
 
@@ -618,6 +656,7 @@ gantt
 | 2026-12-02 | `run_experiments.py` + rastgele başlangıç üreticisi; tam deney matrisi koşuldu (360 koşu, ~9 dk), README 8.4 tablosu dolduruldu; 5 test | Hybrid A\* (kaba→ince) 120/120, Hybrid A\* 119/120, RRT\* 104/120 (bütün başarısızlıklar planlamada: `parallel_hard` 9/20). Takipte hiç çarpışma yok. Pure Pursuit önce rastgele başlangıçlarda 10/60 başarısızdı → direksiyon hızına duyarlı hız + kısa segmentte uzun bakış (60/60) | Başarısızlık analizini RRT\* ve kapalı döngüyle tekrarlamak; GIF'ler; rol eşleştirmesi |
 | 2026-12-03 | Başarısızlık analizi kapalı döngüde ve RRT\* ile tekrarlandı (0.1 m pay): boşluk ve koridor taramaları 3 planlayıcıyla (RRT\* 10 seed), Pure Pursuit ile engel haritası; `failure_analysis.py`'ye `--seeds`/`--no-track`, karşılaştırma figürleri; `docs/basarisizlik_analizi.md` bölüm 7; 5 test | Yol bulunan her koşu park etti (Hybrid A\* 34/34, RRT\* 288/288). RRT\* dar geometride geride (paralel 1.275–1.35: %60–70; koridor < 4.75 m: %0–90), başarısızlıklar `max_iterations`. 3.5 m koridorda sürüşte mesafe 0.7 cm'ye iniyor. Engel haritasında yeni durum: engel güvenlik payına girince `start_in_collision` (7 konum) | Başlangıçta payı gevşetmek; RRT\* iterasyon sınırı; GIF'ler |
 | 2026-12-03 | README görselleri: `make_figures.py` (4 GIF, altı senaryo özeti, deney karşılaştırması, 3.5 m koridor yakın geçiş figürü), README 8.5 dolduruldu; animatöre `frame_stride` / `view` / `dpi`; 2 test | Animatör aracı büyütülmüş ayak iziyle kırmızıya boyuyordu (0.1 m paydan sonra dar yerlerde sahte "COLLISION"), gerçek ayak izine çevrildi. 3.5 m koridor her adımda ölçülünce 0.7 cm (taramada 0.8 cm, her ikinci poz) | Dinamik senaryoların deney ölçümleri |
+| 2026-12-03 | Dinamik senaryoların deneyi: `run_dynamic_experiments.py` (3 senaryo × 3 planlayıcı × 20 rastgele başlangıç, Pure Pursuit), README 8.4.1; yürütücüde kontrolcü modunun bitiş koşulu düzeltildi; 4 test | 180 koşuda çarpışma yok; kapanan park yeri 60/60 doğru tanındı. Hybrid A\* (kaba→ince) 59/60 (1 yönelim 3.7°), RRT\* hedef kaymasında 15/20 (`max_iterations`). Yürütücü araç toleransa girdiği anda (hareket halindeyken) başarı sayıyordu → kontrolcü bitince değerlendiriliyor, konum hatası ~8 cm → ~1.5 cm. Engel haritası değişmedi | Yeniden planlanan yola smoothing; başlangıçta pay; RRT\* iterasyon sınırı |
 
 ---
 

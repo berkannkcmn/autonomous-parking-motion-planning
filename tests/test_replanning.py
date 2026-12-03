@@ -139,3 +139,41 @@ def test_tracking_error_triggers_replan_in_controller_mode():
     assert any(rec.reason == "tracking_error" for rec in r.replans)
     assert ctrl.resets == len(r.references)  # controller reset whenever a new reference is adopted
     assert r.failure_reason == "timeout"
+
+
+class _OvershootController:
+    """Drives straight at 1 m/s and only 'finishes' 2 m past the goal."""
+
+    def __init__(self, goal_x):
+        self.goal_x = goal_x
+
+    def step(self, state, ref, dt):
+        return 1.0, 0.0
+
+    def is_finished(self, state, ref):
+        return state[0] >= self.goal_x + 2.0
+
+
+class _StraightPlanner:
+    def plan(self, start, goal, env):
+        n = int(round((goal[0] - start[0]) / 0.1))
+        return [(start[0] + 0.1 * i, start[1], 0.0, 1) for i in range(n + 1)]
+
+
+def test_controller_mode_does_not_stop_on_entering_the_tolerance():
+    """A vehicle that passes THROUGH the goal tolerance while still driving has not parked:
+    the result is decided when the controller finishes (same rule as run_experiments)."""
+    env = ParkingEnv(bounds=(-50.0, -50.0, 50.0, 50.0), obstacles=[],
+                     start=(0.0, 0.0, 0.0), goal=(5.0, 0.0, 0.0))
+    r = ReplanningExecutor(_StraightPlanner(), _OvershootController(5.0)).run(env)
+    assert r.failure_reason == "goal_not_reached"
+    assert r.driven[-1][0] >= 7.0 - 1e-9
+
+
+def test_controller_without_finish_test_stops_at_the_goal():
+    env = ParkingEnv(bounds=(-50.0, -50.0, 50.0, 50.0), obstacles=[],
+                     start=(0.0, 0.0, 0.0), goal=(5.0, 0.0, 0.0))
+    ctrl = _OvershootController(5.0)
+    ctrl.is_finished = None  # no finish test -> stop as soon as the tolerance is reached
+    r = ReplanningExecutor(_StraightPlanner(), ctrl).run(env)
+    assert r.success and abs(r.driven[-1][0] - 5.0) <= 0.1

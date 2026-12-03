@@ -264,7 +264,7 @@ Bölüm 5'teki engel haritası Pure Pursuit ile tekrarlandı: `hybrid_astar_c2f`
 | Sonuç | Konum |
 |---|---|
 | Etkisiz | 211 |
-| Yeniden planlandı, park etti | 25 (yeniden planlama medyan 0.64 s, en fazla 1.5 s) |
+| Yeniden planlandı, park etti | 25 (yeniden planlama medyan 0.59 s, en fazla 1.8 s) |
 | Planlayıcı yol bulamadı | 16 (12 × `exhausted`, 4 × `timeout`) |
 | Hedef bloke | 50 |
 | Engel aracın üzerinde (geçersiz) | 65 |
@@ -274,6 +274,8 @@ Bölüm 5'teki engel haritası Pure Pursuit ile tekrarlandı: `hybrid_astar_c2f`
   - Pratik çözüm: başlangıç pozunda yalnızca gerçek ayak izinin kontrol edilmesi. Araç oradan uzaklaşan ilk manevrada payı yeniden kazanır. Bu çözüm uygulanmadı.
 - **Yolu kesen ama hedefi bloke etmeyen 41 konumdan 25'inde (%61) yeniden planlama ve park başarılı.** Takipte hiç çarpışma olmadı.
 - **Başarısızlıklar yine park yerinin ağzında toplanıyor** (x = 14–17 m, y = 3–4.5 m), yani bölüm 5'teki "tek kapı" bölgesinde. 0.1 m pay bu kapıyı daha da daraltıyor: bölüm 5'teki 9 başarısızlığa karşı 16. 4 `timeout` konumu, 5 s sınırında hâlâ çözülemeyen engel konumları.
+
+Bu harita, yürütücünün kontrolcü modundaki bitiş koşulu düzeltildikten sonra (araç toleransa girdiği anda değil, kontrolcü bitince değerlendirilir; README günlüğü 2026-12-03) yeniden koşuldu. Bütün konumların sınıfı aynı kaldı.
 
 `python simulation/failure_analysis.py obstacle-map --planner hybrid_astar_c2f --scenario parallel_medium --region 10 0 24 9 --time-limit 5 --time 2`
 

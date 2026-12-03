@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-03 11:53",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "system": "Windows 11",
+  "python": "3.12.10",
+  "scenarios": [
+    "dynamic/parallel_goal_shift",
+    "dynamic/perpendicular_obstacle",
+    "dynamic/parallel_blocked_slot"
+  ],
+  "planners": [
+    "hybrid_astar_c2f",
+    "rrt_star",
+    "hybrid_astar"
+  ],
+  "seeds": 20,
+  "controller": "pure_pursuit"
+}
