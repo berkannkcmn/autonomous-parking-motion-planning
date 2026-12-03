@@ -89,6 +89,10 @@ RRT\* Reeds–Shepp'e bağımlıdır. Reeds–Shepp API'si (`src/planners/reeds_
 - `reeds_shepp_path(start, goal, max_curvature, step_size=0.1) -> Path | None`: en kısa yol, örneklenmiş (RRT\* steer).
 - `all_reeds_shepp_paths(...) -> list[RSPath]`: tüm adaylar, kısadan uzuna sıralı. `sample_rs_path(rs, start, max_curvature, step_size)` ile `Path`'e çevrilir.
 - `first_collision_free_path(start, goal, env, max_curvature)`: çarpışmasız ilk aday (analitik genişleme).
+
+Hybrid A\* (`src/planners/hybrid_astar.py`, tamamlandı): `HybridAStarPlanner(config=HybridAStarConfig(...)).plan(start, goal, env)`. Çağrıdan sonra `planner.last_stats` (`PlanStats`: success, expansions, time_ms, cost, failure_reason) okunabilir; RRT\* de aynı alanları sunmalı ki metrikler ortak toplansın. `reverse_path(path)` bir yolu ters çevirir (yönleri de çevirir).
+
+`ParkingEnv` ek metotları: `point_clearance(xs, ys)` (vektörel nokta–engel mesafesi). `is_collision` içinde kesin sonucu değiştirmeyen hızlı bir ön kontrol var (mesafe ızgarası + 4 daire); `add_obstacle` ızgarayı geçersiz kılar.
 - `max_curvature` her zaman `params.max_curvature`'dan alınır. RS fonksiyonları engelleri **kontrol etmez**.
 
 ## Takvim
