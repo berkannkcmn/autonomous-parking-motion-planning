@@ -177,3 +177,65 @@ def test_controller_without_finish_test_stops_at_the_goal():
     ctrl.is_finished = None  # no finish test -> stop as soon as the tolerance is reached
     r = ReplanningExecutor(_StraightPlanner(), ctrl).run(env)
     assert r.success and abs(r.driven[-1][0] - 5.0) <= 0.1
+
+
+class _MarginRecordingPlanner:
+    """Plans with Hybrid A* and remembers the safety margin it was called with."""
+
+    def __init__(self) -> None:
+        self.inner = HybridAStarPlanner()
+        self.margins: list[float] = []
+
+    @property
+    def last_stats(self):
+        return self.inner.last_stats
+
+    def plan(self, start, goal, env):
+        self.margins.append(env.safety_margin)
+        return self.inner.plan(start, goal, env)
+
+
+def _env_with_obstacle_in_margin(gap: float = 0.05):
+    """parallel_medium with a box ``gap`` m in front of the start pose (inside 0.1 m)."""
+    env = ParkingEnv.from_scenario("parallel_medium")
+    assert env.safety_margin == pytest.approx(0.1)
+    x, y, yaw = env.start
+    front = env.footprint(env.start).bounds  # inflated; yaw 0 in parallel_medium
+    assert abs(yaw) < 1e-9
+    nose = front[2] - env.safety_margin  # real front bumper x
+    env.add_obstacle(box(nose + gap, y - 0.3, nose + gap + 0.3, y + 0.3))
+    assert env.is_collision(env.start) and not env.is_collision(env.start, margin=0.0)
+    return env
+
+
+def test_start_inside_margin_is_planned_with_relaxed_margin():
+    env = _env_with_obstacle_in_margin(0.05)
+    planner = _MarginRecordingPlanner()
+    r = ReplanningExecutor(planner).run(env)
+    assert r.success, r.failure_reason
+    rec = r.replans[0]
+    assert rec.relaxed and rec.margin_m == pytest.approx(0.04) and r.n_relaxed == 1
+    assert planner.margins == [pytest.approx(0.04)]
+    assert env.safety_margin == pytest.approx(0.1)  # restored afterwards
+    assert all(not env.is_collision(p[:3], margin=0.0) for p in r.driven)
+
+
+def test_relaxation_can_be_disabled():
+    env = _env_with_obstacle_in_margin(0.05)
+    r = ReplanningExecutor(HybridAStarPlanner(), config=ExecutorConfig(relax_start_margin=False)).run(env)
+    assert not r.success and r.failure_reason == "initial_plan_failed"
+    assert r.replans[0].planner_failure_reason == "start_in_collision" and not r.replans[0].relaxed
+
+
+def test_smoother_is_applied_to_every_plan():
+    env = ParkingEnv.from_scenario("parallel_medium")
+    calls = []
+
+    def smoother(path, env_):
+        calls.append(len(path))
+        return path
+
+    new_goal = (env.goal[0] + 0.4, env.goal[1], env.goal[2])
+    r = ReplanningExecutor(HybridAStarPlanner(), smoother=smoother).run(env, [GoalShiftEvent(1.0, new_goal)])
+    assert r.success and len(calls) == len(r.replans) == 2
+    assert r.replans[0].margin_m == pytest.approx(0.1) and not r.replans[0].relaxed

@@ -2,7 +2,9 @@
 
 Every run: random start (seeded, ``scenario_builder.random_start``) -> ``ReplanningExecutor``
 with Pure Pursuit on the kinematic bicycle model -> events from the YAML file (driving
-time) -> re-plan on blocked path / goal shift / large tracking error.
+time) -> re-plan on blocked path / goal shift / large tracking error. Every adopted plan
+(initial and re-plans) is smoothed with ``smooth_path`` as in ``run_experiments.py``
+(``--no-smooth`` disables it); smoothing time counts as planning time.
 
 The EXPECTED outcome depends on the scenario:
     * ``parallel_goal_shift``, ``perpendicular_obstacle``: park at the (final) goal
@@ -41,6 +43,7 @@ from src.common.utils import RESULTS_DIR  # noqa: E402
 from src.control.pure_pursuit import PurePursuitController  # noqa: E402
 from src.environment.scenario_builder import random_start  # noqa: E402
 from src.metrics.metrics import final_errors, gear_changes  # noqa: E402
+from src.optimization.smoothing import smooth_path  # noqa: E402
 from src.planners import PLANNERS  # noqa: E402
 from src.planners.replanning import ExecutionResult, ReplanningExecutor, load_dynamic_scenario  # noqa: E402
 
@@ -63,11 +66,13 @@ def outcome(scenario: str, res: ExecutionResult) -> str:
     return f"{res.failure_reason}:{last}" if last else res.failure_reason
 
 
-def run_one(scenario: str, planner_name: str, seed: int) -> dict:
+def run_one(scenario: str, planner_name: str, seed: int, smooth: bool = True, planner=None) -> dict:
+    """One run; ``planner`` overrides the default ``PLANNERS[planner_name](seed=seed)``."""
     env, events = load_dynamic_scenario(scenario)
     env.start = random_start(env, np.random.default_rng(seed))
-    planner = PLANNERS[planner_name](seed=seed)
-    executor = ReplanningExecutor(planner, PurePursuitController(params=env.params))
+    planner = planner if planner is not None else PLANNERS[planner_name](seed=seed)
+    executor = ReplanningExecutor(planner, PurePursuitController(params=env.params),
+                                  smoother=smooth_path if smooth else None)
     res = executor.run(env, events)  # NOTE: modifies env (obstacles / goal)
 
     replans = [r for r in res.replans if r.reason != "initial"]
@@ -80,7 +85,7 @@ def run_one(scenario: str, planner_name: str, seed: int) -> dict:
         "start_x": env.start[0], "start_y": env.start[1], "start_yaw_deg": math.degrees(env.start[2]),
         "outcome": outcome(scenario, res), "success": res.success, "failure_reason": res.failure_reason,
         "planner_failure_reason": res.replans[-1].planner_failure_reason if res.replans else "",
-        "n_replans": res.n_replans,
+        "n_replans": res.n_replans, "n_relaxed_margin": res.n_relaxed, "smoothed": smooth,
         "replan_reasons": ";".join(r.reason for r in replans),
         "initial_planning_ms": initial.planning_time_ms if initial else math.nan,
         "replanning_ms_total": sum(r.planning_time_ms for r in replans),
@@ -155,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seeds", type=int, default=20, help="random starts per cell (seed = 0..N-1)")
     parser.add_argument("--out", type=FsPath, default=OUT_DIR)
     parser.add_argument("--summarize-only", action="store_true")
+    parser.add_argument("--no-smooth", action="store_true", help="drive the planner's raw paths")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -163,14 +169,14 @@ def main(argv: list[str] | None = None) -> int:
         runs = pd.read_csv(args.out / "runs.csv", keep_default_na=False, na_values=[""])
     else:
         jobs = [(s, p, seed) for s in args.scenarios for p in args.planners for seed in range(args.seeds)]
-        runs = pd.DataFrame([run_one(s, p, seed) for s, p, seed in tqdm(jobs, desc="runs")])
+        runs = pd.DataFrame([run_one(s, p, seed, smooth=not args.no_smooth) for s, p, seed in tqdm(jobs, desc="runs")])
         args.out.mkdir(parents=True, exist_ok=True)
         runs.to_csv(args.out / "runs.csv", index=False)
         meta = {
             "date": time.strftime("%Y-%m-%d %H:%M"), "machine": platform.machine(),
             "processor": platform.processor(), "system": f"{platform.system()} {platform.release()}",
             "python": platform.python_version(), "scenarios": args.scenarios, "planners": args.planners,
-            "seeds": args.seeds, "controller": "pure_pursuit",
+            "seeds": args.seeds, "controller": "pure_pursuit", "smoothing": not args.no_smooth,
         }
         (args.out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     summary = write_outputs(runs, args.out)

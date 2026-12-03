@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-03 11:53",
+  "date": "2026-12-03 13:23",
   "machine": "AMD64",
   "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
   "system": "Windows 11",
@@ -15,5 +15,6 @@
     "hybrid_astar"
   ],
   "seeds": 20,
-  "controller": "pure_pursuit"
+  "controller": "pure_pursuit",
+  "smoothing": true
 }
