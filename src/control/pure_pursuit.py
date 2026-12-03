@@ -17,7 +17,8 @@ How it works:
       segment's final arc (same curvature, from the end pose). A straight extension
       under-steers on short full-lock segments (parallel_hard: 0.2-0.8 m cusps, 3.8 deg
       final heading error); continuing the arc keeps the commanded curvature equal to
-      the reference curvature, so the vehicle arrives aligned.
+      the reference curvature, so the vehicle arrives aligned. Short one-way segments
+      (< 1 m) use a longer lookahead; short S-curves keep the base lookahead.
     * Speed: trapezoidal profile limited by ``target_speed`` (<= ``params.max_speed``),
       ``params.max_accel`` and a stopping profile ``sqrt(2 a d)`` towards the segment
       end. A creep speed prevents stalling just before the end.
@@ -73,6 +74,13 @@ class PurePursuitConfig:
     # tolerance 0.1 m / 3 deg), so the lookahead is raised to short_lookahead.
     short_segment: float = 1.0  # [m] segments shorter than this use short_lookahead
     short_lookahead: float = 1.5  # [m]
+    # ...but only when the segment turns one way. A 1.5 m lookahead on a < 1 m segment
+    # lies beyond the end, on the continuation of the final arc, so the steering follows
+    # that arc and ignores the rest of the segment. Right for a single arc (the final
+    # shuffles: constant full lock); wrong for an S-curve (dynamic goal shift, seed 18:
+    # 0.99 m, full right then full left lock -> 3.7 deg final heading error). S-curves
+    # keep the base lookahead. True restores the old rule (any short segment).
+    short_lookahead_on_s_curves: bool = False
 
 
 class PurePursuitController:
@@ -94,6 +102,7 @@ class PurePursuitController:
         self._cumlen: list[np.ndarray] = []
         self._end_kappa: list[float] = []  # curvature of the final arc, travel frame [1/m]
         self._steer_ref: list[np.ndarray] = []  # reference steering per point [rad]
+        self._s_curve: list[bool] = []  # segment steers both left and right
         self._seg = 0
         self._idx = 0
         self._v = 0.0
@@ -116,6 +125,7 @@ class PurePursuitController:
             self._cumlen.append(np.concatenate([[0.0], np.cumsum(d)]))
             self._end_kappa.append(_end_curvature(arr, d))
             self._steer_ref.append(_reference_steering(arr, d, seg[0][3], self.params.wheelbase))
+            self._s_curve.append(is_s_curve(self._steer_ref[-1], self.config.steer_align_tolerance))
 
     @property
     def segment_index(self) -> int:
@@ -162,7 +172,8 @@ class PurePursuitController:
 
         # steering towards the lookahead point
         ld = cfg.lookahead_base + cfg.lookahead_gain * abs(self._v)
-        if self._cumlen[self._seg][-1] < cfg.short_segment:
+        if self._cumlen[self._seg][-1] < cfg.short_segment and (
+                cfg.short_lookahead_on_s_curves or not self._s_curve[self._seg]):
             ld = max(ld, cfg.short_lookahead)
         tx, ty = self._lookahead_point(seg, end_dir, self._end_kappa[self._seg], x, y, ld)
         alpha = wrap_angle(math.atan2(ty - y, tx - x) - travel_yaw)
@@ -271,6 +282,11 @@ def _reference_steering(seg: np.ndarray, step_lengths: np.ndarray, direction: in
             out[i] = out[i - 1]
     out[0] = out[1] if len(seg) > 1 else 0.0
     return out
+
+
+def is_s_curve(steer_ref: np.ndarray, tolerance: float) -> bool:
+    """True when the reference steering goes beyond ``tolerance`` [rad] on BOTH sides."""
+    return bool(steer_ref.size) and steer_ref.max() > tolerance and steer_ref.min() < -tolerance
 
 
 def split_segments(path: Path) -> list[Path]:

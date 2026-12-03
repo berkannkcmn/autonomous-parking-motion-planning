@@ -207,7 +207,7 @@ Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayı
 | Hız | 0.5 m/s, ivme ≤ 1 m/s², segment sonunda $\sqrt{2ad}$ ile sıfıra iner | 1 m/s'de direksiyon hızı sınırı (40°/s) RS eğrilik geçişlerine yetişemiyor |
 | Direksiyon | ±35° ve 40°/s ile sınırlı; vites değişiminde araç **dururken** tekerlekler yeni açıya çevrilir | Gerçekçi direksiyon dinamiği |
 | Direksiyon hızına duyarlı hız | Önündeki 1.5 m'de gereken direksiyon değişimine göre $v \le \dot\delta_{max} \cdot s / \lvert\Delta\delta\rvert$ | Hybrid A\* yolları tam sağdan tam sola anlık geçiyor; 0.5 m/s'de tekerlekler bunun için ~0.9 m istiyor. Rastgele başlangıçlarda takip hatası 24 cm'ye çıkıyor ve araç çarpıyordu |
-| Kısa segmentler | 1 m'den kısa segmentlerde bakış mesafesi ≥ 1.5 m | Paralel parkın son kısa (0.2–0.6 m) manevralarında 0.5 m bakış birkaç cm'lik yanal hatayı aracı döndürerek düzeltiyor ve 4–8° yönelim hatası bırakıyordu |
+| Kısa segmentler | 1 m'den kısa, tek yönlü dönen (S-eğrisi olmayan) segmentlerde bakış mesafesi ≥ 1.5 m | Paralel parkın son kısa (0.2–0.6 m) manevralarında 0.5 m bakış birkaç cm'lik yanal hatayı aracı döndürerek düzeltiyor ve 4–8° yönelim hatası bırakıyordu |
 | Segment sonu | Bakış noktası segmentin son yayının **devamına** konur | Düz uzantı kısa tam kilitli parçalarda az direksiyon veriyordu (`parallel_hard` son yönelim hatası 3.8° → 1.5°) |
 
 **Kapalı döngü sonuçları** (`hybrid_astar_c2f` yolları, dt = 0.1 s): 6 nominal senaryonun hepsinde çarpışma yok; son konum hatası ≤ 1 cm, yönelim hatası ≤ 1.2°, RMS takip hatası 2.6–3.4 cm, en büyük takip hatası ≤ 7.7 cm, gerçek ayak izi mesafesi ≥ 16 cm. 60 rastgele başlangıçta (6 senaryo × 10 seed) **60/60** park; son iki düzeltme olmadan 50/60.
@@ -563,25 +563,25 @@ Zaman metrikleri **tek bir bilgisayarda** ölçülür: Intel Core 12. nesil (Fam
 
 | Senaryo | Beklenen | Planlayıcı | Beklenen sonuç (%) | Yeniden planlanan koşu (%) | Yeniden planlama (ms, medyan) | İlk planlama (ms, medyan) | Konum hatası (m) | Yönelim hatası (°) | Min. mesafe (m) | Çarpışma | Beklenmeyen sonuçlar |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| parallel_goal_shift | park | Hybrid A\* (kaba→ince) | 95 | 100 | 151 | 163 | 0.025 | 1.14 | 0.10 | 0 | goal_not_reached x1 |
-| parallel_goal_shift | park | RRT\* | 75 | 80 | 2846 | 1259 | 0.016 | 0.54 | 0.10 | 0 | initial_plan_failed:max_iterations x4; replan_failed:max_iterations x1 |
-| parallel_goal_shift | park | Hybrid A\* | 95 | 100 | 124 | 135 | 0.025 | 1.14 | 0.10 | 0 | goal_not_reached x1 |
-| perpendicular_obstacle | park | Hybrid A\* (kaba→ince) | 100 | 95 | 324 | 311 | 0.012 | 0.07 | 0.17 | 0 | – |
-| perpendicular_obstacle | park | RRT\* | 100 | 100 | 3508 | 3717 | 0.011 | 0.77 | 0.13 | 0 | – |
-| perpendicular_obstacle | park | Hybrid A\* | 100 | 70 | 2322 | 1782 | 0.012 | 0.12 | 0.17 | 0 | – |
-| parallel_blocked_slot | dur | Hybrid A\* (kaba→ince) | 100 | 100 | 0 | 64 | – | – | 0.28 | 0 | – |
-| parallel_blocked_slot | dur | RRT\* | 100 | 100 | 0 | 2831 | – | – | 0.28 | 0 | – |
-| parallel_blocked_slot | dur | Hybrid A\* | 100 | 100 | 0 | 123 | – | – | 0.28 | 0 | – |
+| parallel_goal_shift | park | Hybrid A\* (kaba→ince) | 100 | 100 | 139 | 151 | 0.024 | 1.11 | 0.10 | 0 | – |
+| parallel_goal_shift | park | RRT\* | 75 | 80 | 2094 | 764 | 0.014 | 0.47 | 0.10 | 0 | initial_plan_failed:max_iterations x4; replan_failed:max_iterations x1 |
+| parallel_goal_shift | park | Hybrid A\* | 100 | 100 | 116 | 127 | 0.024 | 1.10 | 0.10 | 0 | – |
+| perpendicular_obstacle | park | Hybrid A\* (kaba→ince) | 100 | 95 | 303 | 290 | 0.012 | 0.07 | 0.17 | 0 | – |
+| perpendicular_obstacle | park | RRT\* | 100 | 100 | 3250 | 3363 | 0.011 | 0.77 | 0.13 | 0 | – |
+| perpendicular_obstacle | park | Hybrid A\* | 100 | 70 | 2185 | 1658 | 0.012 | 0.12 | 0.17 | 0 | – |
+| parallel_blocked_slot | dur | Hybrid A\* (kaba→ince) | 100 | 100 | 0 | 60 | – | – | 0.28 | 0 | – |
+| parallel_blocked_slot | dur | RRT\* | 100 | 100 | 0 | 2646 | – | – | 0.28 | 0 | – |
+| parallel_blocked_slot | dur | Hybrid A\* | 100 | 100 | 0 | 120 | – | – | 0.28 | 0 | – |
 
 **Bulgular**
 
 - **180 koşunun hiçbirinde çarpışma yok.** Park yeri kapandığında üç planlayıcı da 20/20 durumu doğru tanıyıp duruyor (`goal_in_collision`).
-- **Hybrid A\* (kaba→ince) 59/60 beklenen sonuç.** Tek istisna `parallel_goal_shift` seed 18:
-  - Araç 4.3 cm konum hatasıyla duruyor, ama yönelim hatası 3.7°, yani 3°'lik toleransın dışında.
-  - Saf Hybrid A\* aynı yolu bulup aynı sonucu veriyor.
-  - Neden: yeniden planlanan yolun son ileri segmenti yalnızca 0.99 m. Pure Pursuit, geri manevradan sonra yönelimi bu kısa mesafede düzeltemiyor. Smoothing bu yolu değiştirmiyor; sonuç smoothing'li ve smoothing'siz koşuda aynı.
+- **Hybrid A\* (kaba→ince) ve saf Hybrid A\* 60/60 beklenen sonuç.** Önceki koşuda tek istisna `parallel_goal_shift` seed 18'di (4.3 cm, yönelim 3.7° > 3°):
+  - Yeniden planlanan yolun son ileri segmenti 0.99 m'lik bir S-eğrisi (tam sağ, sonra tam sol direksiyon).
+  - Pure Pursuit 1 m'den kısa segmentlerde 1.5 m bakış kullanıyordu. Bakış noktası segment sonunun ötesine, son yayın devamına düştüğü için S-eğrisinin ilk yarısı yok sayılıyordu.
+  - Düzeltme: uzun bakış yalnızca tek yönlü dönen kısa segmentlerde (paralel parkın son manevraları); kısa S-eğrilerinde 0.5 m. Seed 18: 3.7° → 0.44°, konum 4.3 → 1.3 cm. Statik matriste (360 koşu) park sonuçları değişmedi.
 - **RRT\* hedef kaymasında 15/20.** Başarısızlıkların hepsi planlamada (`max_iterations`): 4'ü ilk planda, 1'i yeniden planlamada. Engel senaryosunda 20/20.
-- **Yeniden planlama süresi asıl farkı yaratıyor.** Araç planlanırken bekliyor. Kaba→ince ile bu bekleme 0.15–0.32 s. Dik parktaki engelde saf Hybrid A\* ile 2.3 s, RRT\* ile 2.8–3.5 s. Gerçek bir araçta bu fark, engel karşısında birkaç saniye durmak demek.
+- **Yeniden planlama süresi asıl farkı yaratıyor.** Araç planlanırken bekliyor. Kaba→ince ile bu bekleme 0.14–0.30 s. Dik parktaki engelde saf Hybrid A\* ile 2.2 s, RRT\* ile 2.1–3.3 s. Gerçek bir araçta bu fark, engel karşısında birkaç saniye durmak demek.
 - **Süre ölçümü notu:** Smoothing'siz ilk koşudaki süreler (`results/dynamic_raw/`) bu koşudakilerin yaklaşık 2 katıydı. Fark, smoothing'in hiç rol oynamadığı `parallel_blocked_slot` ilk planlamasında da aynı oranda görülüyor. Yani farkın nedeni smoothing değil, bilgisayarın o anki durumu. Bu koşunun süreleri, statik deneylerle (bölüm 8.4) tutarlı.
 - **Rastgele başlangıç olayın etkisini değiştiriyor:** dik parktaki engel, başlangıca göre koşuların %70–95'inde yolu kesiyor.
 
@@ -653,7 +653,7 @@ Kinematik olarak uygulanabilir bir yol, kontrolcü onu sürebilmedikçe yeterli 
 - **Planlayıcı kontrolcüye pay bırakmalı.** RRT\*'ın tam direksiyon kilitli Reeds–Shepp yolları, direksiyon hızı sınırlı (40°/s) Pure Pursuit ile 28 yolun yalnızca 15'inde sürülebildi. Planlamada eğriliği %90'da tutmak bunu 28/28'e çıkardı.
 - **Kontrolcü yolun yapısına göre ayarlanmalı.** İlk ayarlar (1 m bakış mesafesi, 1 m/s) `perpendicular_hard`'da çarpıştırıyordu. Hybrid A\* yollarındaki anlık tam sağ ↔ tam sol geçişler için direksiyon hızına duyarlı hız ve kısa segmentlerde uzun bakış gerekti. Rastgele başlangıçlarda park oranı bu düzeltmelerle 50/60'tan 60/60'a çıktı.
 - **Ayarlandıktan sonra takip güvenilir.** Deney matrisinde planlanan 359 yolun 358'i, taramalarda Hybrid A\* yollarının 34/34'ü ve RRT\* yollarının 288/288'i park etti. Son konum hatası 1–3 cm.
-- **Kalan sınır kısa segmentler.** Dinamik hedef kaymasındaki tek başarısızlıkta yeniden planlanan yolun son ileri segmenti 0.99 m. Pure Pursuit geri manevradan sonra yönelimi bu mesafede düzeltemiyor (3.7°, tolerans 3°).
+- **Kısa segmentlerde bakış mesafesi segmentin şekline bağlı.** Tek yönlü kısa yaylarda uzun bakış (1.5 m) yönelimi korurken, kısa bir S-eğrisinde aynı ayar eğrinin ilk yarısını yok sayıyordu (dinamik hedef kayması seed 18: 3.7°). Kural "kısa ve tek yönlü" olarak daraltıldı; Hybrid A\* tabanlı dinamik koşular 60/60.
 - **Değerlendirme kuralı da sonucu etkiliyor.** Yürütücü aracı, toleransa girdiği anda, hâlâ hareket halindeyken başarılı sayıyordu. Konum hatası ~8 cm görünüyordu; kontrolcü bitince değerlendirildiğinde ~1.5 cm.
 
 **4. Yöntemlerin zayıf yanlarını ortaya çıkaran senaryolar hangileridir?**
@@ -718,6 +718,7 @@ gantt
 | 2026-12-03 | README görselleri: `make_figures.py` (4 GIF, altı senaryo özeti, deney karşılaştırması, 3.5 m koridor yakın geçiş figürü), README 8.5 dolduruldu; animatöre `frame_stride` / `view` / `dpi`; 2 test | Animatör aracı büyütülmüş ayak iziyle kırmızıya boyuyordu (0.1 m paydan sonra dar yerlerde sahte "COLLISION"), gerçek ayak izine çevrildi. 3.5 m koridor her adımda ölçülünce 0.7 cm (taramada 0.8 cm, her ikinci poz) | Dinamik senaryoların deney ölçümleri |
 | 2026-12-03 | Dinamik senaryoların deneyi: `run_dynamic_experiments.py` (3 senaryo × 3 planlayıcı × 20 rastgele başlangıç, Pure Pursuit), README 8.4.1; yürütücüde kontrolcü modunun bitiş koşulu düzeltildi; 4 test | 180 koşuda çarpışma yok; kapanan park yeri 60/60 doğru tanındı. Hybrid A\* (kaba→ince) 59/60 (1 yönelim 3.7°), RRT\* hedef kaymasında 15/20 (`max_iterations`). Yürütücü araç toleransa girdiği anda (hareket halindeyken) başarı sayıyordu → kontrolcü bitince değerlendiriliyor, konum hatası ~8 cm → ~1.5 cm. Engel haritası değişmedi | Yeniden planlanan yola smoothing; başlangıçta pay; RRT\* iterasyon sınırı |
 | 2026-12-03 | PR #1–#16 `main`'e birleştirildi. Yürütücüye `smoother` (her benimsenen yol smoothing'den geçer) ve başlangıçta güvenlik payı gevşetme (`relax_start_margin`) eklendi; dinamik deney smoothing ile yeniden koşuldu; `rrt_iteration_study.py`; 5 test | Engel haritasında payın içindeki 7 konumun 7'si de park etti (yeniden planlanıp park eden 25 → 32, %61 → %78). Smoothing dinamik sonuçları değiştirmedi; seed 18'in nedeni 0.99 m'lik son ileri segment. RRT\* 10 000 iterasyon: başarı %70 → %84, süre ~5 kat, maliyet aynı → varsayılan 3000 kaldı | Kısa son segment; RRT\*'ta ilk çözümden sonra iyileştirmeyi sınırlamak (Kişi B); final rapor, demo |
+| 2026-12-03 | Kısa son segment düzeltildi: Pure Pursuit'te uzun bakış (1.5 m) yalnızca tek yönlü dönen kısa segmentlerde, kısa S-eğrilerinde temel bakış (`short_lookahead_on_s_curves=False`); dinamik deney yeniden koşuldu; 2 test | Dinamik `parallel_goal_shift` seed 18: 3.7° → 0.44° (Hybrid A\* ve kaba→ince 60/60). Statik matris regresyon için yeniden koşuldu: park sonuçları aynı (343/360), yalnızca 2 koşuda yönelim hatası < 0.4° değişti. Süreler makine durumu yüzünden %15–35 farklı ölçüldüğü için yayımlanan statik tablo korundu | RRT\*'ta ilk çözümden sonra iyileştirmeyi sınırlamak (Kişi B); final rapor, demo |
 
 ---
 
