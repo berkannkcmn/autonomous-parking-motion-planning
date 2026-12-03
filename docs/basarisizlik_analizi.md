@@ -21,7 +21,8 @@
 | 7 | Kaba → ince çözünürlük uygulandı (`hybrid_astar_c2f`) | Dik park easy/medium'da 8–10 kat hız; maliyet ve en küçük mesafe ince çözünürlükle aynı. |
 | 8 | Kapalı döngüde takip bir başarısızlık kaynağı değil | Yol bulunan her koşu park etti: tarama noktalarında 34/34 (Hybrid A\*), 288/288 (RRT\*). Tek riskli durum 3.5 m koridor (sürüşte 0.7 cm). |
 | 9 | Dar geometride RRT\* Hybrid A\*'ın gerisinde | Paralel: RRT\* 1.275'ten, Hybrid A\* 1.25'ten itibaren çözüyor; 1.275–1.35'te RRT\* %60–70. Dik: koridor < 4.75 m'de RRT\* %0–90, Hybrid A\* %100. |
-| 10 | Güvenlik payının dinamik durumda yan etkisi | Yakına düşen bir engel paya girince planlayıcı aracın bulunduğu yerden plan yapamıyor (7 konum). |
+| 10 | Güvenlik payının dinamik durumda yan etkisi | Yakına düşen bir engel paya girince planlayıcı aracın bulunduğu yerden plan yapamıyordu (7 konum). Başlangıçta payı gevşetmek 7'sini de çözdü (bölüm 7.3). |
+| 11 | RRT\*'ın dar geometrideki başarısızlıkları kısmen iterasyon bütçesinden | 10 000 iterasyonla başarı %70 → %84, süre ~5 kat, maliyet aynı (bölüm 7.4). |
 
 Analiz sırasında Hybrid A\* maliyet fonksiyonunda bir **hata** bulundu ve düzeltildi (bkz. [Ek A](#ek-a-analiz-sırasında-bulunan-hata)).
 
@@ -261,30 +262,51 @@ Bölüm 5'teki engel haritası Pure Pursuit ile tekrarlandı: `hybrid_astar_c2f`
 
 ![Engel konumu haritası, kapalı döngü](../results/failure_analysis/obstacle_map_parallel_medium_hybrid_astar_c2f_closedloop.png)
 
-| Sonuç | Konum |
-|---|---|
-| Etkisiz | 211 |
-| Yeniden planlandı, park etti | 25 (yeniden planlama medyan 0.59 s, en fazla 1.8 s) |
-| Planlayıcı yol bulamadı | 16 (12 × `exhausted`, 4 × `timeout`) |
-| Hedef bloke | 50 |
-| Engel aracın üzerinde (geçersiz) | 65 |
-| **Engel aracın güvenlik payı içinde** (yeni sınıf) | 7 |
+| Sonuç | Konum (ilk koşu) | Konum (başlangıçta pay gevşetilerek) |
+|---|---|---|
+| Etkisiz | 211 | 211 |
+| Yeniden planlandı, park etti | 25 | **32** (7'si gevşetilmiş payla; yeniden planlama medyan 0.50 s, en fazla 1.5 s) |
+| Planlayıcı yol bulamadı | 16 (12 × `exhausted`, 4 × `timeout`) | 16 (aynı konumlar) |
+| Hedef bloke | 50 | 50 |
+| Engel aracın üzerinde (geçersiz) | 65 | 65 |
+| **Engel aracın güvenlik payı içinde** | 7 | 0 |
 
 - **Yeni bir başarısızlık türü çıktı: engel gerçek araca değmiyor ama 0.1 m'lik paya giriyor.** Planlayıcı, büyütülmüş ayak izi çarpıştığı için mevcut pozdan plan yapmayı reddediyor (`start_in_collision`). Bu durum bölüm 5'te, pay 0 iken, yoktu. Bu konumlar bir planlayıcı zayıflığı değil, güvenlik payının bir yan etkisi. Ayrı sınıf olarak sayılıyor.
-  - Pratik çözüm: başlangıç pozunda yalnızca gerçek ayak izinin kontrol edilmesi. Araç oradan uzaklaşan ilk manevrada payı yeniden kazanır. Bu çözüm uygulanmadı.
-- **Yolu kesen ama hedefi bloke etmeyen 41 konumdan 25'inde (%61) yeniden planlama ve park başarılı.** Takipte hiç çarpışma olmadı.
+  - **Çözüm (uygulandı):** Başlangıç büyütülmüş ayak iziyle çarpışıyor ama gerçek ayak iziyle çarpışmıyorsa, yürütücü yeniden planlamayı başlangıcın serbest kaldığı en büyük payla yapıyor (0.02 m adımlarla 0.1 m'den aşağı; `ExecutorConfig.relax_start_margin`, varsayılan açık). Kullanılan pay `ReplanRecord.margin_m`'ye yazılıyor. Gerçek ayak izi hiç gevşetilmiyor.
+  - Sonuç: 7 konumun **7'si de** yeniden planlanıp çarpışmasız park etti. Kullanılan pay 0–0.08 m (2 konumda 0, yani engel araca 2 cm'den yakındı). Eski davranış `--no-relax` ile alınır.
+  - Bedeli: gevşetilmiş pay yalnızca o yeniden planlama için ve bütün yol boyunca geçerli. Yani bu 7 yolda takip hatasına ayrılan pay 0.1 m'den küçük. Yalnızca başlangıç çevresinde gevşetmek daha sıkı bir çözüm olurdu, ama planlayıcıların çarpışma kontrolünü değiştirmeyi gerektirir.
+- **Yolu kesen ama hedefi bloke etmeyen 41 konumdan 32'sinde (%78) yeniden planlama ve park başarılı** (gevşetmeden önce 25, %61). Takipte hiç çarpışma olmadı.
 - **Başarısızlıklar yine park yerinin ağzında toplanıyor** (x = 14–17 m, y = 3–4.5 m), yani bölüm 5'teki "tek kapı" bölgesinde. 0.1 m pay bu kapıyı daha da daraltıyor: bölüm 5'teki 9 başarısızlığa karşı 16. 4 `timeout` konumu, 5 s sınırında hâlâ çözülemeyen engel konumları.
 
-Bu harita, yürütücünün kontrolcü modundaki bitiş koşulu düzeltildikten sonra (araç toleransa girdiği anda değil, kontrolcü bitince değerlendirilir; README günlüğü 2026-12-03) yeniden koşuldu. Bütün konumların sınıfı aynı kaldı.
+Bu harita, yürütücünün kontrolcü modundaki bitiş koşulu düzeltildikten sonra (araç toleransa girdiği anda değil, kontrolcü bitince değerlendirilir; README günlüğü 2026-12-03) yeniden koşuldu ve bütün konumların sınıfı aynı kaldı. Figür ve CSV, payın gevşetildiği son koşudan (`replan_margin_m`, `relaxed_margin` sütunları).
 
 `python simulation/failure_analysis.py obstacle-map --planner hybrid_astar_c2f --scenario parallel_medium --region 10 0 24 9 --time-limit 5 --time 2`
+
+### 7.4 RRT\* iterasyon sınırı: 3000 → 10 000
+
+RRT\*'ın dar geometrideki bütün başarısızlıkları `max_iterations` ile bitiyordu. Soru: sorun iterasyon bütçesi mi? Aynı seed'lerle 3000 ve 10 000 iterasyon karşılaştırıldı; 10 s süre sınırı aynı kaldı. Paralel boşluk oranı 1.275–1.375 × 10 seed (yalnız planlama, 0.1 m pay) ve `dynamic/parallel_goal_shift` × 20 rastgele başlangıç (Pure Pursuit, yeniden planlama, smoothing) kullanıldı.
+
+| | 3000 iterasyon | 10 000 iterasyon |
+|---|---|---|
+| Boşluk taraması: yol bulundu | 35/50 (%70) | 42/50 (%84) |
+| Boşluk taraması: planlama süresi (medyan, başarılı) | 2.0 s | 10.0 s (süre sınırı) |
+| Boşluk taraması: yol maliyeti (medyan) | 44.6 | 44.6 |
+| Hedef kayması: park etti | 15/20 | 16/20 |
+| Hedef kayması: ilk planlama (medyan) | 1.9 s | 7.7 s |
+
+- **Bütçe sorunun bir kısmı:** 10 000 iterasyonla başarı %70'ten %84'e çıkıyor; 1.35 ve 1.375 oranları %100. 1.275–1.325 oranlarındaki başarısızlıklar 10 000 iterasyonda da `max_iterations`. Orada sorun dar geçit, bütçe değil.
+- **Bedeli süre:** RRT\* yol bulduktan sonra da süre/iterasyon bitene kadar yolu iyileştiriyor. 10 000 iterasyonda bu 10 s'lik süre sınırına kadar sürüyor. Ama medyan maliyet değişmiyor (44.6), yani ek süre yolu iyileştirmiyor.
+- **Karar:** Varsayılan 3000'de kaldı. Daha iyi bir değişiklik, ilk çözümden sonra iyileştirmeyi sınırlamak olur: büyük bütçe yalnızca çözüm bulunana kadar harcanır. Hybrid A\*'daki `max_extra_expansions` buna karşılık geliyor. Bu karar RRT\*'ın sahibine (Kişi B) bırakıldı.
+- Süreler aynı makinede ama farklı oturumlarda ölçüldü. Örneğin hedef kaymasında 3000 iterasyonla ilk planlama medyanı bu koşuda 1.9 s, README 8.4.1'deki koşuda 1.3 s. Bu yüzden yalnızca aynı koşu içindeki oranlar karşılaştırılmalı.
+
+`python simulation/rrt_iteration_study.py` → `results/rrt_iterations/`
 
 ## 8. Bilinen sınırlamalar
 
 - **Büyük açık alanlar:** Park dışı bir senaryoda (20 m dolambaç) ince çözünürlük + optimuma kadar arama 30 s'ye ulaşıyor. Park senaryolarında görülmedi.
 - **Süre ölçümleri gürültülü:** Aynı bilgisayarda bile oturumlar arasında ~2 kat fark var. Rapordaki süre karşılaştırmaları aynı koşu içinde ve medyanla yapılmalı.
 - **Kapalı döngü yalnızca bölüm 7'de:** Bölüm 1–6 planlama düzeyinde veya ideal takiple ölçüldü. Bölüm 7'deki kapalı döngü sonuçları sabit başlangıç pozundan; rastgele başlangıçlı kapalı döngü sonuçları README 8.4'te.
-- **RRT\* iterasyon sınırı:** Dar geometrilerde RRT\* 3000 iterasyonu süre sınırından çok önce bitiriyor. Daha yüksek bir iterasyon sınırıyla sonuçlar değişebilir; denenmedi.
+- **RRT\* iterasyon sınırı:** Dar geometrilerde RRT\* 3000 iterasyonu süre sınırından çok önce bitiriyor. 10 000 iterasyonla ölçüldü (bölüm 7.4): başarı artıyor ama süre ~5 katına çıkıyor.
 - **Mesafe cezası yalnızca primitive bitişlerinde:** Primitive içindeki ara pozlar cezaya girmiyor (0.2 m adımda küçük bir etki). RS kuyruğunda her örnek değerlendiriliyor.
 - **RS kuyruğunun maliyeti:** Direksiyon değişimi segment geçişlerinde anlık kabul ediliyor (gerçekte direksiyon hızı sınırlı).
 
@@ -294,8 +316,9 @@ Bu harita, yürütücünün kontrolcü modundaki bitiş koşulu düzeltildikten 
 2. ~~**Kaba → ince** çözünürlük stratejisi~~ → uygulandı (bölüm 6.1); deneylerde ana planlayıcı.
 3. ~~Pure Pursuit ile kapalı döngü~~ → bölüm 7. Takipte hiç çarpışma olmadı; en kritik durum 3.5 m koridor (0.7 cm).
 4. ~~RRT\* ile analizler~~ → bölüm 7.1–7.2 (10 seed). Engel haritası ve ablasyon RRT\* için koşulmadı.
-5. Başlangıç pozunda payı gevşetmek (bölüm 7.3, 7 konum).
-6. RRT\* iterasyon sınırının dar boşluklardaki etkisi (örneğin 3000 → 10 000).
+5. ~~Başlangıç pozunda payı gevşetmek~~ → uygulandı (bölüm 7.3): 7 konumun 7'si park etti. Daha sıkı sürüm: payı yalnızca başlangıç çevresinde gevşetmek.
+6. ~~RRT\* iterasyon sınırının etkisi~~ → bölüm 7.4: 10 000 iterasyonla başarı %70 → %84, süre ~5 kat. Önerilen: ilk çözümden sonra iyileştirmeyi sınırlamak.
+7. Kısa son segment: hedef kayması seed 18'de yeniden planlanan yolun son ileri segmenti 0.99 m. Pure Pursuit yönelimi düzeltemiyor (3.7°). Planlayıcıda son segmente asgari uzunluk ya da kontrolcüde son segment için özel bir yaklaşım denenebilir.
 
 ## Ek A: Analiz sırasında bulunan hata
 

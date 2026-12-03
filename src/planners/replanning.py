@@ -13,6 +13,16 @@ event the executor decides whether the current reference is still valid:
 While planning, the vehicle stands still; the measured planning time is added to the
 simulation clock as standing frames, so animations and maneuver times stay honest.
 
+Optional ``smoother(path, env) -> path`` (e.g. ``smooth_path``) post-processes EVERY adopted
+plan, the initial one and re-plans alike, so a re-planned path is driven with the same
+quality as the first one. Its time counts as planning time (the vehicle waits for it).
+
+Start pose inside the safety margin: an obstacle that appears close to (but not touching)
+the vehicle puts the start inside the inflated footprint, and every planner refuses with
+``start_in_collision``. With ``ExecutorConfig.relax_start_margin`` the executor then plans
+with the largest margin (steps of ``start_margin_step``) at which the start is free; the
+margin used is recorded in ``ReplanRecord.margin_m``. The real footprint is never relaxed.
+
 Event ``time`` is DRIVING time (simulation time excluding planning waits). Otherwise the
 vehicle position at which an event fires would depend on the CPU speed and experiments
 would not be reproducible across machines.
@@ -36,6 +46,8 @@ from __future__ import annotations
 import math
 import time
 from bisect import bisect_left
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path as FsPath
 
@@ -113,6 +125,8 @@ class ReplanRecord:
     success: bool
     frame: int  # index into ``driven`` at which the new reference becomes active
     planner_failure_reason: str = ""  # from planner.last_stats if available
+    margin_m: float = math.nan  # safety margin [m] the plan was made with
+    relaxed: bool = False  # margin relaxed because the start was inside it
 
 
 @dataclass
@@ -137,6 +151,11 @@ class ExecutionResult:
     def total_planning_time_ms(self) -> float:
         return sum(r.planning_time_ms for r in self.replans)
 
+    @property
+    def n_relaxed(self) -> int:
+        """Number of plans made with a safety margin relaxed at the start pose."""
+        return sum(1 for r in self.replans if r.relaxed)
+
 
 # ---------------------------------------------------------------------- executor
 
@@ -150,6 +169,18 @@ class ExecutorConfig:
     goal_tolerance_xy: float = 0.1  # [m]
     goal_tolerance_yaw: float = math.radians(3.0)  # [rad]
     account_planning_time: bool = True  # vehicle stands still while planning
+    relax_start_margin: bool = True  # see module doc
+    start_margin_step: float = 0.02  # [m]
+
+
+@contextmanager
+def _safety_margin(env: ParkingEnv, margin: float) -> Iterator[None]:
+    old = env.safety_margin
+    env.safety_margin = margin
+    try:
+        yield
+    finally:
+        env.safety_margin = old
 
 
 @dataclass
@@ -187,16 +218,38 @@ class ReplanningExecutor:
         planner: Planner,
         controller: Controller | None = None,
         config: ExecutorConfig | None = None,
+        smoother: Callable[[Path, ParkingEnv], Path] | None = None,
     ) -> None:
         self.planner = planner
         self.controller = controller
         self.config = config or ExecutorConfig()
+        self.smoother = smoother
 
     # ------------------------------------------------------------------ helpers
-    def _plan(self, start: State, goal: State, env: ParkingEnv) -> tuple[Path | None, float]:
+    def _plan_margin(self, start: State, env: ParkingEnv) -> float:
+        """Largest margin <= ``env.safety_margin`` at which ``start`` is free (see module doc)."""
+        margin = env.safety_margin
+        if (
+            not self.config.relax_start_margin
+            or margin <= 0.0
+            or not env.is_collision(start)
+            or env.is_collision(start, margin=0.0)  # really touching: nothing to relax
+        ):
+            return margin
+        step = self.config.start_margin_step
+        while margin > 0.0 and env.is_collision(start, margin=margin):
+            margin = max(0.0, round(margin - step, 9))
+        return margin
+
+    def _plan(self, start: State, goal: State, env: ParkingEnv) -> tuple[Path | None, float, float]:
+        """Plan (+ smooth); returns (path, time incl. smoothing [ms], margin used [m])."""
         t0 = time.perf_counter()
-        path = self.planner.plan(start, goal, env)
-        return path, (time.perf_counter() - t0) * 1000.0
+        margin = self._plan_margin(start, env)
+        with _safety_margin(env, margin):
+            path = self.planner.plan(start, goal, env)
+            if path is not None and self.smoother is not None:
+                path = self.smoother(path, env)
+        return path, (time.perf_counter() - t0) * 1000.0, margin
 
     def _planner_reason(self) -> str:
         stats = getattr(self.planner, "last_stats", None)
@@ -250,16 +303,18 @@ class ReplanningExecutor:
 
         # ---- initial plan
         if initial_path is not None:
-            path, ms, reason = initial_path, 0.0, ""
+            path, ms, reason, margin = initial_path, 0.0, "", env.safety_margin
         else:
-            path, ms = self._plan(state, env.goal, env)
+            path, ms, margin = self._plan(state, env.goal, env)
             reason = self._planner_reason()
-        replans.append(ReplanRecord(sim_t, "initial", ms, path is not None, len(driven), reason))
+        replans.append(ReplanRecord(sim_t, "initial", ms, path is not None, len(driven), reason,
+                                    margin, margin < env.safety_margin))
         driven.append((*state, path[0][3] if path else 1))
         if path is None:
             return result(False, "initial_plan_failed")
         stand_still(ms)
         ref = adopt(path)
+        ref_margin = margin  # a relaxed plan is checked against the margin it was made with
         s_cur = 0.0  # ideal mode: arc length travelled along ref
         idx = 0  # index of the current reference point
 
@@ -273,7 +328,9 @@ class ReplanningExecutor:
                     env.add_obstacle(ev.polygon)
                     if env.is_collision(state, margin=0.0):
                         return result(False, "obstacle_on_vehicle")
-                    if not env.is_path_collision_free(ref.path[idx:]):
+                    with _safety_margin(env, min(ref_margin, env.safety_margin)):
+                        blocked = not env.is_path_collision_free(ref.path[idx:])
+                    if blocked:
                         need_replan = need_replan or "path_blocked"
                 else:
                     env.set_goal(ev.goal)
@@ -286,13 +343,14 @@ class ReplanningExecutor:
                     need_replan = "tracking_error"
 
             if need_replan is not None:
-                path, ms = self._plan(state, env.goal, env)
+                path, ms, margin = self._plan(state, env.goal, env)
                 replans.append(ReplanRecord(sim_t, need_replan, ms, path is not None, len(driven),
-                                            self._planner_reason()))
+                                            self._planner_reason(), margin, margin < env.safety_margin))
                 stand_still(ms)
                 if path is None:
                     return result(False, "replan_failed")
                 ref = adopt(path)
+                ref_margin = margin
                 s_cur, idx = 0.0, 0
 
             # ---- finished?

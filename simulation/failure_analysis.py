@@ -74,7 +74,7 @@ from src.environment.scenario_builder import (  # noqa: E402
 )
 from src.planners.coarse_to_fine import CoarseToFineConfig, CoarseToFinePlanner  # noqa: E402
 from src.planners.hybrid_astar import HybridAStarConfig, HybridAStarPlanner  # noqa: E402
-from src.planners.replanning import ObstacleEvent, ReplanningExecutor  # noqa: E402
+from src.planners.replanning import ExecutorConfig, ObstacleEvent, ReplanningExecutor  # noqa: E402
 from src.planners.rrt_star import RRTStarConfig, RRTStarPlanner  # noqa: E402
 from src.visualization.animator import draw_env  # noqa: E402
 
@@ -260,7 +260,8 @@ def obstacle_map(args) -> None:
     for x, y in tqdm(cells):
         env = ParkingEnv.from_scenario(args.scenario)
         controller = None if args.no_track else PurePursuitController(params=env.params)
-        executor = ReplanningExecutor(make_planner(args.planner, args.time_limit, args.seed), controller)
+        executor = ReplanningExecutor(make_planner(args.planner, args.time_limit, args.seed), controller,
+                                      ExecutorConfig(relax_start_margin=not args.no_relax))
         res = executor.run(env, [ObstacleEvent(args.time, box(x - h, y - h, x + h, y + h))],
                            initial_path=initial)
         replan = res.replans[-1] if res.n_replans else None
@@ -270,6 +271,8 @@ def obstacle_map(args) -> None:
             "failure_reason": res.failure_reason,
             "planner_failure_reason": replan.planner_failure_reason if replan else "",
             "replanning_time_ms": replan.planning_time_ms if replan else 0.0,
+            "replan_margin_m": replan.margin_m if replan else math.nan,
+            "relaxed_margin": bool(replan and replan.relaxed),
         })
     df = pd.DataFrame(rows)
     save_csv(df, f"obstacle_map_{args.scenario}_{args.planner}{'' if args.no_track else '_closedloop'}")
@@ -386,6 +389,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--stall-ratio", type=float, default=1.4)
     p.add_argument("--scenario", default="parallel_medium")
     p.add_argument("--time", type=float, default=1.0, help="obstacle event (driving) time [s]")
+    p.add_argument("--no-relax", action="store_true",
+                   help="obstacle-map: do not relax the safety margin at the start pose (old behaviour)")
     p.add_argument("--size", type=float, default=1.0, help="obstacle edge length [m]")
     p.add_argument("--spacing", type=float, default=0.5, help="obstacle grid spacing [m]")
     p.add_argument("--region", type=float, nargs=4, default=None, metavar=("X0", "Y0", "X1", "Y1"))
