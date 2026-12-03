@@ -168,6 +168,21 @@ Burada $w_{dir}$ geri gitmeye ek ceza katsayısı, $N_{switch}$ vites değişim 
 
 Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayısı, süre, maliyet ve başarısızlık nedenini tutar (deney ve başarısızlık analizi için).
 
+**RRT\* uygulaması** (`src/planners/rrt_star.py`, varsayılanlar `RRTStarConfig` içinde):
+
+| Ayar | Değer | Gerekçe |
+|---|---|---|
+| Ağaç kökü | **Hedef**; yol sonunda ters çevrilir | Hybrid A\* ile aynı gerekçe: dar uç park yeridir, açık alandaki başlangıca RS ile bağlanmak kolaydır |
+| Kenar | Maliyet sırasıyla en çok 6 RS adayı; ilk çarpışmasızı | Maliyet Hybrid A\* ile aynı ağırlıklar: uzunluk × (geri 2), vites değişimi +10 (kenar birleşimleri dahil) |
+| Genişletme | En yakın düğümden örneğe giden eğrinin çarpışmasız ilk kısmı, en çok 3 m | Çarpışan genişletmeyi atmak yerine dar alandan adım adım çıkılabilir |
+| Örnekleme | %10 hedef, %20 kök çevresinde Gauss (σ = 1.5 m, 30°), kalan düzgün | Kök çevresi örnekleri ağacın park yerinden çıkmasını sağlar |
+| Ebeveyn seçimi / rewire | Komşular (yarıçap $\propto (\log n / n)^{1/3}$, en çok 20) alt sınıra göre sıralanır ve budanır; rewire sonrası maliyet alt ağaca yayılır | RRT\* (Karaman & Frazzoli, 2011) |
+| Hedefe bağlanma | Her yeni düğümden çarpışmasız RS eğrisi denenir; süre/iterasyon dolana kadar en iyi çözüm tutulur | Hybrid A\*'ın analitik genişlemesinin karşılığı |
+| Eğrilik | Aracın en büyük eğriliğinin **0.9**'u | RS kenarları tam kilitte sürer; kontrolcüye düzeltme payı kalmaz. 5 seed × 6 senaryoda Pure Pursuit ile park edebilen yollar: 1.0 → 15/28, 0.9 → 28/28 |
+| Sınırlar | 3000 iterasyon, 10 s | — |
+
+İlk ölçümler (20 seed): `perpendicular_hard` 20/20, `parallel_hard` 15/20 (6000 iterasyonla 17/20). Dar paralel park, rastgele örneklemenin bilinen zayıf noktası olan dar geçit problemidir.
+
 ### 3.5 Yol düzeltme (smoothing) ve hız profili
 
 1. **Yol yumuşatma:** Yol ileri/geri segmentlere bölünür. Vites değişim noktaları sabit tutularak düzgünlük, engel ve eğrilik terimlerinden oluşan maliyet gradyan inişiyle azaltılır (Dolgov vd., 2010).
@@ -294,7 +309,7 @@ autonomous-parking-motion-planning/
 │   ├── common/          # types.py (ortak arayüz), utils.py (seed, yollar)
 │   ├── vehicle/         # params.py, bicycle_model.py, footprint.py
 │   ├── environment/     # parking_env.py (YAML → engeller, çarpışma, mesafe)
-│   ├── planners/        # reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py, rrt_star.py (stub)
+│   ├── planners/        # reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py, rrt_star.py
 │   ├── optimization/    # smoothing.py                                    (stub)
 │   ├── control/         # pure_pursuit.py
 │   ├── metrics/         # metrics.py (RunMetrics + metrik fonksiyonları)
@@ -358,7 +373,7 @@ goal: [13.575, 1.25, 0.0]
 | `src/planners/reeds_shepp.py` | — (PythonRobotics'ten **uyarlanmadı**; formüller Reeds & Shepp 1990 §8, simetri yapısı OMPL `ReedsSheppStateSpace` formülasyonu, BSD-3) | Tamamlandı |
 | `src/planners/hybrid_astar.py` | — (PythonRobotics'ten **uyarlanmadı**; Dolgov vd. 2010 makalesinden yazıldı) | Tamamlandı |
 | `src/planners/coarse_to_fine.py` | — (projeye özgü; Hybrid A\* sarmalayıcısı) | Tamamlandı |
-| `src/planners/rrt_star.py` | `PathPlanning/RRTStarReedsShepp/` | TODO |
+| `src/planners/rrt_star.py` | — (PythonRobotics'ten **uyarlanmadı**; Karaman & Frazzoli 2011 makalesinden yazıldı) | Tamamlandı |
 | `src/control/pure_pursuit.py` | — (PythonRobotics'ten **uyarlanmadı**; Snider 2009 raporundan yazıldı) | Tamamlandı |
 
 ---
@@ -535,6 +550,7 @@ gantt
 | 2026-12-02 | Kaba → ince Hybrid A\* (`CoarseToFinePlanner`, `hybrid_astar_c2f`): önce 0.5 m primitive, başarısızsa 0.2 m; kaba yol için 0.15 m mesafe kapısı; 6 test | Dik park easy/medium 8–10 kat hızlı (1.4–1.6 s → 0.14–0.18 s), maliyet/mesafe ince ile aynı; `perpendicular_hard`'da kapı devreye giriyor (+0.4 s). Mesafe cezasını primitive içindeki her örnekte değerlendirmek denendi, `parallel_hard`'ı kötüleştirdiği için geri alındı | Ekip kararı: deneylerde varsayılan `hybrid_astar` mı `hybrid_astar_c2f` mi; güvenlik payı kararı hâlâ açık |
 | 2026-12-02 | Ekip kararları uygulandı: bütün senaryolarda mesafe cezası + 0.1 m güvenlik payı (`safety_margin: 0.1`), `parallel_hard` 1.2 → 1.3 (5.85 m); deneylerde ana planlayıcı `hybrid_astar_c2f` | 6/6 senaryo iki planlayıcıyla da çözülüyor; en küçük mesafe her yerde ≥ 17 cm (`parallel_hard`: 3 cm / 5 vites → 17 cm / 3 vites). Başarısızlık analizi bölüm 1–6 eski ayarlarla ölçüldü | Taramaları yeni varsayılanlarla yeniden koşmak; Pure Pursuit ile kapalı döngü |
 | 2026-12-02 | Pure Pursuit tamamlandı: segment bazlı takip, geri vites aynalaması, hız profili ve vites değişiminde durma, direksiyon hızı sınırı, son yayın devamında bakış noktası; yürütücü kontrolcü bitip hedefe varılmadıysa `goal_not_reached` ile duruyor; sürüşte çarpışma gerçek ayak iziyle kontrol ediliyor; 15 test | 6/6 senaryo kapalı döngüde park ediyor: konum ≤ 1.5 cm, yönelim ≤ 1.5°, en büyük takip hatası ≤ 7.7 cm. İlk ayarlar (1 m bakış, 1 m/s) `perpendicular_hard`'da çarpıyordu → tarama ile 0.5 m / 0.5 m/s | Metrikler, RRT\*, smoothing, `run_experiments.py` |
+| 2026-12-02 | RRT\* tamamlandı (RS kenarlı, hedeften büyüyen ağaç, çarpışmasız ön ek ile genişletme, kök çevresi örnekleme, ebeveyn seçimi + rewire, her düğümden hedefe RS bağlantısı, `seed` ile tekrarlanabilir); `metrics.py` tamamlandı; 8 + 6 test | RRT\* 20 seed: `perpendicular_hard` 20/20, `parallel_hard` 15/20. Tam kilitli RS yolları Pure Pursuit ile çoğu zaman sürülemiyordu (15/28) → planlamada eğrilik ×0.9 (28/28) | Smoothing, `run_experiments.py` |
 
 ---
 

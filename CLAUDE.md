@@ -54,7 +54,7 @@ src/common/        types.py (ortak arayüz), utils.py (seed, yollar, wrap_angle)
 src/vehicle/       params.py, bicycle_model.py (step), footprint.py      [çalışıyor]
 src/environment/   parking_env.py                                          [çalışıyor]
 src/visualization/ animator.py (draw_env, animate_path)                    [çalışıyor]
-src/planners/      reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py [çalışıyor]; rrt_star.py [stub]
+src/planners/      reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py, rrt_star.py [çalışıyor]
 src/optimization/  smoothing.py                                            [stub]
 src/control/       pure_pursuit.py                                         [çalışıyor]
 src/metrics/       metrics.py (RunMetrics, path_length, gear_changes, min_clearance_along, final_errors, rms_tracking_error) [çalışıyor]
@@ -92,6 +92,8 @@ RRT\* Reeds–Shepp'e bağımlıdır. Reeds–Shepp API'si (`src/planners/reeds_
 - `first_collision_free_path(start, goal, env, max_curvature)`: çarpışmasız ilk aday (analitik genişleme).
 
 Hybrid A\* (`src/planners/hybrid_astar.py`, tamamlandı): `HybridAStarPlanner(config=HybridAStarConfig(...)).plan(start, goal, env)`. Çağrıdan sonra `planner.last_stats` (`PlanStats`: success, expansions, time_ms, cost, failure_reason) okunabilir; RRT\* de aynı alanları sunmalı ki metrikler ortak toplansın. `reverse_path(path)` bir yolu ters çevirir (yönleri de çevirir). Varsayılan olarak yumuşak bir engel mesafesi cezası açıktır (`clearance_cost=20`, `clearance_safe_dist=0.3`); `clearance_cost=0` ile kapatılır.
+
+RRT\* (`src/planners/rrt_star.py`, tamamlandı): `RRTStarPlanner(RRTStarConfig(...), seed=s).plan(start, goal, env)`, `last_stats` Hybrid A\* ile aynı `PlanStats` (`expansions` = iterasyon). Varsayılan: hedeften büyüyen ağaç, 3000 iterasyon / 10 s, `curvature_scale=0.9` (takip edilebilirlik için). Rastgele olduğundan metrikler seed başına toplanır.
 
 Kaba → ince (`src/planners/coarse_to_fine.py`, tamamlandı): `CoarseToFinePlanner(CoarseToFineConfig(fine=HybridAStarConfig(...)))`, `PLANNERS["hybrid_astar_c2f"]`. Önce 0.5 m primitive (≤ 3 s), başarısızsa veya kaba yolun en küçük mesafesi < 0.15 m ise ince arama. `last_stats` iki aşamayı toplar, `last_stage` hangi aşamanın sonucu verdiğini söyler.
 
