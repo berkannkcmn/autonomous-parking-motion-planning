@@ -1,31 +1,50 @@
 # Autonomous Parking with Nonholonomic Motion Planning
 
-> **Alan:** Autonomous Driving & Optimal Control · **Proje No:** 12
+> **Alan:** Autonomous Driving & Optimal Control · **Konu No:** 12 · **Teslim:** ~18 Aralık 2026
 
-Otonom bir aracın sanal bir park alanında, başlangıç konumundan hareket edip çevredeki engellere çarpmadan hedef park pozisyonuna ulaşmasını sağlayan bir **planlama + kontrol** sistemi. Aracın yanlamasına hareket edememesini (nonholonomik kısıt) ve minimum dönüş yarıçapını hesaba katar.
+Otonom bir aracın 2B sanal bir park alanında, başlangıç konumundan hareket edip park etmiş araçlara ve sınırlara çarpmadan hedef park pozisyonuna ulaşmasını sağlayan bir **planlama + kontrol** sistemi. Sistem, aracın yanlamasına hareket edememesini (nonholonomik kısıt) ve minimum dönüş yarıçapını hesaba katar.
 
 ---
 
 ## İçindekiler
 
-1. [Proje Amacı ve Problem Tanımı](#1-proje-amacı-ve-problem-tanımı)
-2. [Kapsam ve İş Paketleri](#2-kapsam-ve-iş-paketleri)
-3. [Yöntemler ve Algoritmalar](#3-yöntemler-ve-algoritmalar)
-4. [Simülasyon Ortamı](#4-simülasyon-ortamı)
-5. [Sistem Mimarisi](#5-sistem-mimarisi)
-6. [Deneyler](#6-deneyler)
-7. [Sonuçlar](#7-sonuçlar)
-8. [Proje Yapısı](#8-proje-yapısı)
+1. [Proje adı, konu numarası ve grup üyeleri](#01-proje-adı-konu-numarası-ve-grup-üyeleri)
+2. [Amaç, problem tanımı ve proje kapsamı](#02-amaç-problem-tanımı-ve-proje-kapsamı)
+3. [Kullanılacak yöntemler ve algoritmalar](#03-kullanılacak-yöntemler-ve-algoritmalar)
+4. [Yöntem seçim gerekçeleri ve alternatifler](#04-yöntem-seçim-gerekçeleri-ve-alternatifler)
+5. [Sistem mimarisi ve temel çalışma akışı](#05-sistem-mimarisi-ve-temel-çalışma-akışı)
+6. [Geliştirme araçları / simülasyon ortamı](#06-geliştirme-araçları--simülasyon-ortamı)
+7. [Kurulum ve projeyi çalıştırma adımları](#07-kurulum-ve-projeyi-çalıştırma-adımları)
+8. [Test, deney, metrik ve örnek çıktılar](#08-test-deney-metrik-ve-örnek-çıktılar)
+9. [Yol haritası ve düzenli ilerleme günlüğü](#09-yol-haritası-ve-düzenli-ilerleme-günlüğü)
+10. [Araştırma kaynakları ve referanslar](#10-araştırma-kaynakları-ve-referanslar)
 
 ---
 
-## 1. Proje Amacı ve Problem Tanımı
+## 01. Proje adı, konu numarası ve grup üyeleri
 
-### 1.1 Motivasyon
+- **Proje adı:** Autonomous Parking with Nonholonomic Motion Planning
+- **Konu numarası:** 12
+- **Alan:** Autonomous Driving & Optimal Control
 
-Park etmek, sürücülerin en çok zorlandığı manevralardan biridir: dar alan, park etmiş araçlar ve sınırlı görüş bir araya gelir. Araç yanlamasına hareket edemez ve dönüş yarıçapı sınırlıdır. Bu yüzden düz bir geometrik yol (örneğin iki nokta arasında bir doğru) çoğu zaman **fiziksel olarak uygulanamaz**. Bu kısıtları baştan hesaba katan bir hareket planlayıcısına ihtiyaç vardır.
+| Ad Soyad | Öğrenci No | Rol |
+|---|---|---|
+| Berkan Kocaman | 032390043 | TODO (Kişi A / B / C) |
+| Muhammed Celil Ayhan | 032390059 | TODO |
+| Umut Çalışkan | 032390066 | TODO |
+| Hasan Emre Kartal | 032390081 | TODO |
 
-### 1.2 Problem Tanımı
+> **TODO:** Ekip 4 kişidir. Üyelerin Kişi A/B/C/D rollerine eşleştirilmesi netleştirilecek (görev tanımları için bkz. [CLAUDE.md](CLAUDE.md)).
+
+---
+
+## 02. Amaç, problem tanımı ve proje kapsamı
+
+### 2.1 Motivasyon
+
+Park etmek, sürücülerin en çok zorlandığı manevralardan biridir: dar alan, park etmiş araçlar ve sınırlı görüş bir araya gelir. Araç yanlamasına hareket edemez ve dönüş yarıçapı sınırlıdır. Bu yüzden iki nokta arasındaki düz bir geometrik yol çoğu zaman **fiziksel olarak uygulanamaz**. Bu kısıtları baştan hesaba katan bir hareket planlayıcısına ihtiyaç vardır.
+
+### 2.2 Problem tanımı
 
 Aracın durumu şu konfigürasyonla tanımlanır:
 
@@ -33,90 +52,54 @@ $$
 q = (x,\ y,\ \theta) \in \mathcal{C} = \mathbb{R}^2 \times S^1
 $$
 
-Burada $(x, y)$ arka aks merkezinin konumu, $\theta$ ise aracın yönelimidir. Verilenler:
+Burada $(x, y)$ **arka aks merkezinin** konumu, $\theta$ ise aracın yönelimidir. Verilenler:
 
 - başlangıç konfigürasyonu $q_{start}$,
 - hedef park konfigürasyonu $q_{goal}$,
-- engellerin kapladığı bölge $\mathcal{O}$ (park etmiş araçlar, kaldırım, duvarlar),
+- engellerin kapladığı bölge $\mathcal{O}$ (park etmiş araçlar, kaldırım, duvarlar).
 
 Amaç, aşağıdaki koşulları sağlayan bir yörünge $q(t)$ ve kontrol girdisi $u(t) = (v, \delta)$ bulmaktır:
 
-1. **Kinematik olarak uygulanabilir:** Nonholonomik kısıtı sağlar,
-   $\dot{x}\sin\theta - \dot{y}\cos\theta = 0$.
-2. **Sınırlara uyar:** $|\delta| \le \delta_{max}$, yani eğrilik $|\kappa| \le 1/R_{min}$; hız ve direksiyon hızı da sınırlıdır.
-3. **Çarpışmasızdır:** Her an için $\mathcal{A}(q(t)) \cap \mathcal{O} = \emptyset$. Burada $\mathcal{A}(q)$, aracın $q$ konfigürasyonunda kapladığı alandır.
+1. **Kinematik olarak uygulanabilir:** Nonholonomik kısıtı sağlar, $\dot{x}\sin\theta - \dot{y}\cos\theta = 0$.
+2. **Sınırlara uyar:** $|\delta| \le \delta_{max}$, yani eğrilik $|\kappa| \le 1/R_{min}$.
+3. **Çarpışmasızdır:** Her an $\mathcal{A}(q(t)) \cap \mathcal{O} = \emptyset$. Burada $\mathcal{A}(q)$, aracın $q$ konfigürasyonunda kapladığı alandır.
 4. **Hedefe ulaşır:** $\|q(T) - q_{goal}\|$ belirlenen toleransın altındadır.
-5. **Belirli bir maliyeti en aza indirir:** Yol uzunluğu, vites (ileri ↔ geri) değişim sayısı, direksiyon değişimi ve engellere yakınlık.
+5. **Maliyeti azaltır:** Yol uzunluğu, vites (ileri ↔ geri) değişim sayısı, direksiyon değişimi ve engellere yakınlık.
 
-### 1.3 Proje Hedefleri
+### 2.3 Proje hedefleri (beklenen çıktılar)
 
-- Configuration Space, nonholonomik kısıtlar ve kinematik model kavramlarını uygulamalı olarak göstermek.
-- Düz geometrik yol ile kinematik olarak uygulanabilir yol arasındaki farkı **görsel ve sayısal olarak** ortaya koymak.
-- İleri–geri manevraların ve park alanı geometrisinin planlamaya etkisini incelemek.
-- Planlanan yolun bir **yörünge takip denetleyicisi** ile araç modeli üzerinde gerçekten yürütülebildiğini göstermek.
-- Farklı planlama ve kontrol yaklaşımlarını dar alanlarda **başarı, hesaplama maliyeti, güvenlik payı ve konfor** açısından karşılaştırmak.
+- 2B sanal park alanında aracın başlangıçtan hedef park pozuna **çarpışmasız** ulaştığının animasyonla gösterilmesi.
+- Planlanan yolun kinematik bisiklet modeli üzerinde **Pure Pursuit** ile gerçekten sürülmesi (fiziksel uygulanabilirlik).
+- İki planlayıcının karşılaştırılması: **Hybrid A\*** (Reeds–Shepp analitik genişlemeli) ve **RRT\*** (Reeds–Shepp steering).
+- Park geometrisi ve hedef değiştiğinde davranış farkının incelenmesi; basit dinamik durum (yeni engel / hedef kayması → yeniden planlama).
+- Başarısızlık durumlarının bilimsel analizi.
 
----
-
-## 2. Kapsam ve İş Paketleri
-
-### 2.1 Kapsam
+### 2.4 Kapsam
 
 | Kapsam içi | Kapsam dışı |
 |---|---|
-| 2B düzlemde kinematik bisiklet modeli | Tam dinamik model (lastik kuvvetleri, kayma) |
-| Statik engeller ve bilinen harita | Gerçek sensörlerle algılama ve haritalama (SLAM) |
-| Paralel, dik ve açılı park senaryoları | Trafik içinde sürüş ve yaya etkileşimi |
-| Konum, yönelim ve aktüatör belirsizliği (gürültü, gecikme) | Gerçek araç üzerinde deney |
-| Engel veya hedef değişince yeniden planlama | Çok araçlı koordinasyon |
-
-### 2.2 İş Paketleri
-
-| İP | Başlık | İçerik | Çıktı |
-|---|---|---|---|
-| **İP1** | Literatür ve gereksinimler | C-space, nonholonomik sistemler, Hybrid A\*, Reeds–Shepp, state lattice, RRT\*, takip denetleyicileri | Literatür özeti, gereksinim listesi |
-| **İP2** | Araç modeli ve çarpışma kontrolü | Kinematik bisiklet modeli, araç ayak izi (footprint), çarpışma kontrolü (daire ayrıştırma ve SAT), mesafe haritası | `vehicle/`, `collision/` modülleri |
-| **İP3** | Global yol planlama | Düz geometrik yol (referans), Reeds–Shepp analitik eğrileri, Hybrid A\*, State Lattice, RRT\* (Reeds–Shepp steer) | `planning/` modülü |
-| **İP4** | Yol düzeltme ve yörünge optimizasyonu | Yolu yumuşatma, hız profili, vites noktalarında durma, optimizasyon tabanlı iyileştirme | `optimization/` modülü |
-| **İP5** | Yörünge takip denetleyicisi | Pure Pursuit, Stanley, MPC; ileri ve geri segmentleri ayrı ayrı takip etme | `control/` modülü |
-| **İP6** | Simülasyon ve senaryolar | Park alanı üretici, senaryo dosyaları, görselleştirme ve animasyon, gürültü ve gecikme enjeksiyonu | `sim/`, `scenarios/` |
-| **İP7** | Deneyler ve analiz | Karşılaştırmalı deneyler, metrikler, istatistiksel analiz, grafikler | `experiments/`, `results/` |
-| **İP8** | Dokümantasyon | README, rapor, sunum, demo videoları | `docs/` |
-
-### 2.3 Zaman Planı (öneri)
-
-```mermaid
-gantt
-    dateFormat  YYYY-MM-DD
-    title Proje Zaman Planı
-    section Temel
-    İP1 Literatür            :a1, 2026-11-23, 7d
-    İP2 Model & Çarpışma     :a2, after a1, 10d
-    section Planlama & Kontrol
-    İP3 Global Planlama      :a3, after a2, 14d
-    İP4 Yörünge Optimizasyonu:a4, after a3, 7d
-    İP5 Takip Denetleyicisi  :a5, after a2, 14d
-    section Değerlendirme
-    İP6 Simülasyon/Senaryo   :a6, after a2, 21d
-    İP7 Deneyler & Analiz    :a7, after a4, 10d
-    İP8 Dokümantasyon        :a8, after a7, 5d
-```
+| 2B düzlemde kinematik bisiklet modeli (arka aks referanslı) | Tam dinamik model (lastik kuvvetleri, kayma) |
+| Statik engeller ve bilinen harita (YAML senaryolar) | Gerçek sensörlerle algılama ve haritalama (SLAM) |
+| Paralel ve dik park senaryoları (3 zorluk seviyesi) | Açılı park (zaman kalırsa) |
+| Basit dinamik durum: yeni engel / hedef kayması → yeniden planlama | Trafik içinde sürüş, yaya etkileşimi, çok araçlı koordinasyon |
+| Hybrid A\* ve RRT\* karşılaştırması, Pure Pursuit takibi | ROS / Gazebo / CARLA entegrasyonu, gerçek araç deneyi |
+| | Konum/aktüatör gürültüsü ve gecikme (zaman kalırsa, opsiyonel) |
 
 ---
 
-## 3. Yöntemler ve Algoritmalar
+## 03. Kullanılacak yöntemler ve algoritmalar
 
 ### 3.1 Configuration Space (C-space)
 
-Araç tek bir nokta değil, bir dikdörtgendir. Bu yüzden bir konfigürasyonun çarpışmalı olup olmadığı yönelim $\theta$'ya da bağlıdır. Serbest uzay şöyle tanımlanır:
+Araç tek bir nokta değil, bir dikdörtgendir. Bu yüzden bir konfigürasyonun çarpışmalı olup olmadığı yönelim $\theta$'ya da bağlıdır:
 
 $$
 \mathcal{C}_{free} = \{\, q \in \mathcal{C} \mid \mathcal{A}(q) \cap \mathcal{O} = \emptyset \,\}
 $$
 
-C-space; $x$, $y$ ve $\theta$ eksenleri boyunca ayrıklaştırılır (örneğin 0.1 m × 0.1 m × 5°). Farklı yönelimler için $\mathcal{C}_{obs}$ dilimleri görselleştirilerek "aynı konumda bir yönelim serbestken diğeri çarpışmalı olabilir" durumu gösterilir.
+Hybrid A\* için C-space $x$, $y$, $\theta$ eksenlerinde ayrıklaştırılır (ör. 0.2 m × 0.2 m × 5°).
 
-### 3.2 Kinematik Bisiklet Modeli
+### 3.2 Kinematik bisiklet modeli
 
 Arka aks referanslı model:
 
@@ -128,34 +111,35 @@ $$
 
 - $L$: dingil mesafesi, $\delta$: ön tekerlek açısı, $v$: hız ($v<0$ geri vites demektir).
 - Minimum dönüş yarıçapı: $R_{min} = L / \tan\delta_{max}$.
-- Aktüatör sınırları: $|\delta| \le \delta_{max}$, $|\dot\delta| \le \dot\delta_{max}$, $|v| \le v_{max}$, $|a| \le a_{max}$.
+- Sabit $(v, \delta)$ için adım **analitik olarak** (doğru veya çember yayı) entegre edilir; ayrıklaştırma hatası yoktur (`src/vehicle/bicycle_model.py`).
 
-Sayısal entegrasyon için RK4 kullanılır ve adım boyutu $\Delta t$ seçilebilir.
-
-| Parametre | Sembol | Varsayılan |
+| Parametre | Sembol | Değer |
 |---|---|---|
 | Dingil mesafesi | $L$ | 2.7 m |
 | Araç uzunluğu / genişliği | — | 4.5 m / 1.8 m |
+| Arka çıkıntı (arka aks → arka tampon) | — | 0.9 m |
 | Maks. direksiyon açısı | $\delta_{max}$ | 35° |
 | Min. dönüş yarıçapı | $R_{min}$ | ≈ 3.86 m |
 | Maks. park hızı | $v_{max}$ | 1.5 m/s |
 
-### 3.3 Çarpışma Kontrolü
+Tüm parametreler tek bir dosyadadır: `src/vehicle/params.py`.
 
-- **Kaba kontrol:** Aracın ayak izi birkaç daireyle örtülür. Engel mesafe haritası (Euclidean Distance Transform) üzerinden $O(1)$ sorguyla kontrol edilir.
-- **İnce kontrol:** Kaba kontrol şüpheli sonuç verdiğinde dikdörtgen–çokgen kesişimi **Separating Axis Theorem (SAT)** ile kesin olarak kontrol edilir.
-- **Güvenlik payı:** Ayak izi bir $d_{safe}$ marjı kadar büyütülür.
-- **Sürekli kontrol:** Yol segmentleri boyunca aradaki pozlar da örneklenerek kontrol edilir, böylece köşe kesme ve "tünelleme" engellenir.
+### 3.3 Çarpışma kontrolü
 
-### 3.4 Planlama Algoritmaları
+- Araç ayak izi (footprint), arka aks pozundan hesaplanan **shapely dikdörtgen poligonudur**.
+- `is_collision`: ayak izi bir engelle kesişiyorsa veya park alanı sınırlarından taşıyorsa `True`.
+- `min_clearance`: ayak izinin en yakın engele / duvara olan mesafesi (m); çarpışmada 0.
+- **Güvenlik payı:** ayak izi `safety_margin` kadar büyütülebilir.
+- **Sürekli kontrol:** planlayıcılar yolu sık örnekler (ör. 0.1 m) ve her pozu kontrol eder. Böylece köşe kesme ve "tünelleme" engellenir.
+- Gerekirse hız için daire ayrıştırma veya mesafe haritası (EDT) eklenebilir (TODO, ihtiyaç olursa).
+
+### 3.4 Planlama algoritmaları
 
 | Algoritma | Tür | Kısaca | Rolü |
 |---|---|---|---|
-| **Düz geometrik yol** (A\* / doğru) | Holonomik | Yalnızca $(x,y)$ ızgarasında arama yapar, yönelimi yok sayar | **Referans:** Uygulanamaz yolu göstermek için |
-| **Reeds–Shepp eğrileri** | Analitik | İleri/geri hareketle iki poz arasındaki en kısa yol (48 kelime ailesi); engelleri yok sayar | Hedefe analitik bağlanma (*analytic expansion*), sezgisel fonksiyon (heuristic) |
-| **Hybrid A\*** | Arama tabanlı | Sürekli durumlarla 3B ızgarada A\*. Motion primitive'ler (sol/düz/sağ × ileri/geri) kullanılır | **Ana planlayıcı** |
-| **State Lattice** | Arama tabanlı | Önceden hesaplanmış, kinematik olarak uygulanabilir primitive kütüphanesi | Karşılaştırma |
-| **RRT\*** (Reeds–Shepp steer) | Örnekleme tabanlı | Asimptotik olarak optimal ağaç arama | Karşılaştırma |
+| **Reeds–Shepp eğrileri** | Analitik | İleri/geri hareketle iki poz arasındaki en kısa yol (48 kelime ailesi); engelleri yok sayar | Hybrid A\*'da analitik genişleme ve heuristic, RRT\*'da steering fonksiyonu |
+| **Hybrid A\*** | Arama tabanlı | Sürekli durumlarla 3B ızgarada A\*; motion primitive'ler (sol/düz/sağ × ileri/geri) | Planlayıcı 1 |
+| **RRT\*** (Reeds–Shepp steer) | Örnekleme tabanlı | Asimptotik olarak optimal ağaç arama, yeniden bağlama (rewire) | Planlayıcı 2 |
 
 **Hybrid A\* maliyet fonksiyonu:**
 
@@ -163,235 +147,352 @@ $$
 g = \sum \big( \ell_i \cdot w_{dir}(i) \big) + w_{\delta}\sum|\delta_i| + w_{\Delta\delta}\sum|\delta_i - \delta_{i-1}| + w_{sw}\cdot N_{switch}
 $$
 
-Burada $w_{dir}$ geri gitmeye ek bir ceza katsayısı, $N_{switch}$ ise vites değişim sayısıdır.
+Burada $w_{dir}$ geri gitmeye ek ceza katsayısı, $N_{switch}$ vites değişim sayısıdır.
 
-**Sezgisel fonksiyon (heuristic):**
-$h = \max\big(h_{RS}(q, q_{goal}),\ h_{2D}(q)\big)$
+**Heuristic:** $h = \max\big(h_{RS}(q, q_{goal}),\ h_{2D}(q)\big)$
 
-- $h_{RS}$: engelleri yok sayan, kısıtları dikkate alan Reeds–Shepp mesafesi.
-- $h_{2D}$: kısıtları yok sayan, engelleri dikkate alan 2B Dijkstra mesafesi.
+- $h_{RS}$: engelleri yok sayan, kinematik kısıtlara uyan Reeds–Shepp mesafesi.
+- $h_{2D}$: kinematik kısıtları yok sayan, engelleri dikkate alan 2B Dijkstra mesafesi.
 
-### 3.5 Yol Düzeltme ve Yörünge Optimizasyonu
+### 3.5 Yol düzeltme (smoothing) ve hız profili
 
-Arama tabanlı planlayıcıların çıktısı kırıklı ve gereksiz direksiyon hareketleri içeren bir yoldur. Bu yol iki aşamada iyileştirilir:
+1. **Yol yumuşatma:** Yol ileri/geri segmentlere bölünür. Vites değişim noktaları sabit tutularak düzgünlük, engel ve eğrilik terimlerinden oluşan maliyet gradyan inişiyle azaltılır (Dolgov vd., 2010).
+2. **Hız profili:** Her segment için yamuk (trapez) hız profili oluşturulur, vites değişim noktalarında $v=0$ olur.
 
-1. **Yol yumuşatma:** Eğrilik sınırı korunarak, engellere uzaklık, düzgünlük ve eğrilik terimlerinden oluşan bir maliyet en aza indirilir (gradyan inişi; Dolgov vd., 2010).
-2. **Optimizasyon tabanlı iyileştirme (opsiyonel):** Hybrid A\* çözümü başlangıç tahmini olarak kullanılır ve bir doğrusal olmayan programlama (NLP) problemi CasADi + IPOPT ile çözülür. Amaç zaman ve kontrol eforunu azaltmaktır; kısıtlar kinematik model, sınırlar ve engellerden uzaklıktır (OBCA yaklaşımı).
-3. **Hız profili:** Yol ileri ve geri segmentlere ayrılır. Her segment için yamuk (trapez) hız profili oluşturulur, vites değişim noktalarında $v=0$ olur.
+### 3.6 Yörünge takibi: Pure Pursuit
 
-### 3.6 Yörünge Takip Denetleyicileri
+- Referans yol sabit yönlü (ileri / geri) segmentlere bölünür.
+- Aktif segmentte bakış mesafesi (lookahead) $l_d = l_0 + k|v|$ ile hedef nokta seçilir ve direksiyon $\delta = \arctan\!\big(2L\sin\alpha / l_d\big)$ olarak hesaplanır.
+- Geri segmentlerde $v<0$ kullanılır ve geometri aynalanır (Snider, 2009).
+- Segment sonunda araç **durur**, sonra yön değiştirir.
 
-| Denetleyici | Fikir | Avantaj | Dezavantaj |
-|---|---|---|---|
-| **Pure Pursuit** | Önündeki (lookahead) noktaya doğru yay çizer | Basit ve sağlam | Keskin dönüşlerde köşe keser, lookahead ayarına hassastır |
-| **Stanley** | Ön aksın yanal hatası ve yönelim hatası üzerinden çalışır | Düşük hızda iyi takip | Geri vitesin ayrıca ele alınması gerekir |
-| **MPC** | Kısıtlı optimal kontrol, kayan ufukla çözülür | Kısıtları doğrudan ele alır, öngörülü çalışır | Hesaplama maliyeti yüksektir |
+### 3.7 Dinamik durum ve yeniden planlama
 
-Geri vites segmentlerinde referans nokta ve işaret kuralları ayrı ayrı ele alınır. Segment geçişlerinde araç tamamen durur ve sonra yön değiştirir.
-
-### 3.7 Belirsizlik ve Yeniden Planlama
-
-- **Konum ve yönelim gürültüsü:** $\mathcal{N}(0, \sigma_{xy}^2)$ ve $\mathcal{N}(0, \sigma_\theta^2)$.
-- **Aktüatör belirsizliği:** Direksiyon gecikmesi ($\tau$) ve direksiyon hızı sınırı.
-- **Yeniden planlama tetikleyicileri:** Takip hatası eşiği aşıldığında, yeni bir engel ortaya çıktığında veya hedef değiştiğinde.
+- **Yeni engel:** Takip sırasında ortama engel eklenir (`ParkingEnv.add_obstacle`). Kalan yol çarpışmalı hale gelirse mevcut pozdan yeniden planlanır.
+- **Hedef kayması:** Hedef poz değiştirilir (`ParkingEnv.set_goal`) ve yeniden planlama tetiklenir.
 
 ---
 
-## 4. Simülasyon Ortamı
+## 04. Yöntem seçim gerekçeleri ve alternatifler
 
-Python tabanlı, hafif ve tekrarlanabilir bir **2B simülatör** kullanılır.
-
-| Bileşen | Araç / Kütüphane |
+| Seçim | Gerekçe |
 |---|---|
-| Dil | Python 3.10+ |
-| Sayısal hesaplama | NumPy, SciPy |
-| Geometri ve çarpışma | Shapely, kendi SAT implementasyonu |
-| Optimizasyon / MPC | CasADi + IPOPT |
-| Görselleştirme | Matplotlib (animasyon → GIF/MP4) |
-| Senaryo tanımı | YAML |
-| Test | pytest |
+| **Hybrid A\*** | Park ve yarı yapılandırılmış ortamlar için literatürde kanıtlanmış bir yöntemdir (DARPA Urban Challenge, Dolgov vd. 2010). Deterministiktir ve aynı girdiye aynı çıktıyı verir. Reeds–Shepp analitik genişlemesi hedefe tam pozla bağlanmayı sağlar. Vites değişimi cezası maliyet fonksiyonuna doğrudan eklenebilir. |
+| **RRT\*** | Örnekleme tabanlı ve olasılıksal olarak tamdır (probabilistically complete). Asimptotik olarak optimal bir yöntemdir. Izgara çözünürlüğüne bağlı değildir. Hybrid A\* ile **farklı bir paradigmayı** (arama ↔ örnekleme) temsil ettiği için karşılaştırma bilimsel olarak anlamlıdır. Rastgele olduğundan başarı oranı ve süre dağılımı incelenebilir. |
+| **Reeds–Shepp** | İleri/geri hareketle en kısa yolları verir. Park manevraları geri vitese dayandığı için Dubins eğrileri (yalnızca ileri) yetersizdir. |
+| **Pure Pursuit** | Basit ve sağlamdır, az parametre gerektirir, düşük hızlı park için yeterlidir. Ekibin kısıtlı süresine uygundur. |
+| **Saf Python 2B simülatör** | Kurulumu kolaydır, Windows ve Linux'ta aynı şekilde çalışır. Deneyler hızlı ve tekrarlanabilirdir (seed). Tüm kod incelenebilir. |
 
-**Senaryo dosyası örneği** (`scenarios/parallel_tight.yaml`):
+**Neden CARLA / ROS / Gazebo değil?**
 
-```yaml
-name: parallel_tight
-map:
-  size: [30.0, 15.0]          # m
-  resolution: 0.1             # m/hücre
-obstacles:
-  - {type: car, pose: [8.0, 2.0, 0.0]}
-  - {type: car, pose: [15.5, 2.0, 0.0]}
-  - {type: curb, polygon: [[0,0],[30,0],[30,0.8],[0,0.8]]}
-start: [4.0, 7.0, 0.0]        # x, y, theta(rad)
-goal:  [11.8, 2.0, 0.0]
-spot_length: 6.0              # m (araç boyu × ~1.33)
-noise:
-  sigma_xy: 0.02
-  sigma_theta: 0.5            # derece
-  steer_delay: 0.1            # s
-```
+- Proje sorusu algılama veya araç dinamiği değil, **nonholonomik hareket planlama**. 3B fizik simülasyonu bu soruya katkı sağlamaz.
+- CARLA güçlü bir GPU ve büyük kurulum ister. ROS ise Windows'ta zahmetlidir. Karışık işletim sistemli ekip ve ~2.5 haftalık süre için risklidir.
+- Yüzlerce deney koşusu (bkz. bölüm 08) hızlı bir simülatör gerektirir. 2B kinematik simülasyon saniyeler içinde biter.
+
+**Değerlendirilen ama kapsam dışı bırakılan alternatifler:**
+
+| Alternatif | Neden şimdilik yok |
+|---|---|
+| State Lattice | Primitive kütüphanesi üretimi ek iş gerektirir. Hybrid A\* ile benzer bir paradigmadır. |
+| Stanley, MPC (CasADi + IPOPT) | MPC güçlüdür ama ek bağımlılık ve ayar süresi ister. Gelecek iş olarak bırakıldı. |
+| Optimizasyon tabanlı iyileştirme (OBCA, Zhang vd.) | Yalnızca referans olarak tartışılacak. NLP çözücü kapsam dışıdır. |
+| Düz geometrik yol (holonomik A\*) | Uygulanamaz yolu göstermek için basit bir referans olarak eklenebilir (TODO, zaman kalırsa). |
 
 ---
 
-## 5. Sistem Mimarisi
+## 05. Sistem mimarisi ve temel çalışma akışı
 
 ```mermaid
 flowchart LR
-    subgraph ENV[Simülasyon Ortamı]
-        MAP[Park Alanı / Harita<br/>YAML Senaryo]
-        VEH[Araç Modeli<br/>Kinematik Bisiklet + RK4]
-        NOISE[Gürültü & Gecikme<br/>Enjeksiyonu]
-    end
-
-    subgraph PLAN[Planlama Katmanı]
-        CS[C-space &<br/>Çarpışma Kontrolü]
-        GP[Global Planlayıcı<br/>Hybrid A* / Lattice / RRT*]
-        RS[Reeds–Shepp<br/>Analitik Genişleme]
-        OPT[Yol Düzeltme &<br/>Yörünge Optimizasyonu]
-        VP[Hız Profili &<br/>Segmentasyon]
-    end
-
-    subgraph CTRL[Kontrol Katmanı]
-        TR[Takip Denetleyicisi<br/>Pure Pursuit / Stanley / MPC]
-        MON[İzleme &<br/>Yeniden Planlama Tetikleyici]
-    end
-
-    MAP --> CS --> GP
-    RS <--> GP
-    GP --> OPT --> VP --> TR
-    TR -->|v, δ| NOISE --> VEH
-    VEH -->|ölçülen poz| TR
-    VEH --> MON
-    MON -->|replan| GP
-    VEH --> LOG[Metrikler & Görselleştirme]
+    S["Senaryo (YAML)<br/>simulation/scenarios"] --> E["ParkingEnv<br/>src/environment"]
+    E --> P{"Planlayıcı<br/>src/planners"}
+    P -->|Hybrid A*| PA["Path<br/>(x, y, yaw, dir)"]
+    P -->|RRT*| PA
+    RS["Reeds–Shepp<br/>src/planners/reeds_shepp.py"] -.-> P
+    PA --> SM["Smoothing<br/>src/optimization"]
+    SM --> C["Pure Pursuit<br/>src/control"]
+    C -->|"(v, δ)"| V["Bisiklet modeli<br/>src/vehicle"]
+    V -->|"durum"| C
+    V --> M["Metrikler<br/>src/metrics"]
+    V --> A["Animasyon<br/>src/visualization"]
+    E -. "is_collision / min_clearance" .-> P
+    E -. "yeni engel / hedef kayması" .-> P
 ```
 
-**Veri akışı:**
+**Çalışma akışı:**
 
-1. Senaryo yüklenir. Harita, ızgaraya ve mesafe haritasına dönüştürülür.
-2. Global planlayıcı, $q_{start}$'tan $q_{goal}$'e ileri/geri segmentlerden oluşan bir yol üretir.
-3. Yol düzeltilir ve her segmente hız profili eklenir.
-4. Takip denetleyicisi her $\Delta t$ adımında $(v, \delta)$ üretir. Bu komutlar gürültü ve gecikmeden geçerek araç modeline uygulanır.
-5. İzleme modülü takip hatasını ve yeni engelleri kontrol eder. Gerekirse yeniden planlama başlatır.
+1. Senaryo YAML dosyasından park alanı, engeller, başlangıç ve hedef okunur (`ParkingEnv.from_scenario`).
+2. Planlayıcı, $q_{start}$'tan $q_{goal}$'e ileri/geri segmentlerden oluşan bir `Path` üretir veya başarısızlıkta `None` döndürür.
+3. Yol düzeltilir ve segmentlere bölünür.
+4. Pure Pursuit her $\Delta t$ adımında $(v, \delta)$ üretir. Bisiklet modeli bir sonraki durumu hesaplar.
+5. Yeni engel veya hedef kayması olursa yeniden planlama tetiklenir.
 6. Tüm durumlar kaydedilir, metrikler hesaplanır ve animasyon üretilir.
 
+**Ortak arayüz** (`src/common/types.py`, değişiklik için ekip onayı gerekir):
+
+```python
+State = tuple[float, float, float]          # (x [m], y [m], yaw [rad])  arka aks
+PathPoint = tuple[float, float, float, int] # (x, y, yaw, direction)  +1 ileri, -1 geri
+Path = list[PathPoint]
+
+class Planner(Protocol):
+    def plan(self, start: State, goal: State, env: "ParkingEnv") -> Path | None: ...
+
+class ParkingEnv:
+    def is_collision(self, state: State) -> bool: ...
+    def min_clearance(self, state: State) -> float: ...
+
+class Controller(Protocol):
+    def step(self, state: State, ref: Path, dt: float) -> tuple[float, float]: ...  # (v, steer)
+```
+
+**Klasör yapısı:**
+
+```
+autonomous-parking-motion-planning/
+├── src/
+│   ├── common/          # types.py (ortak arayüz), utils.py (seed, yollar)
+│   ├── vehicle/         # params.py, bicycle_model.py, footprint.py
+│   ├── environment/     # parking_env.py (YAML → engeller, çarpışma, mesafe)
+│   ├── planners/        # reeds_shepp.py, hybrid_astar.py, rrt_star.py   (stub)
+│   ├── optimization/    # smoothing.py                                    (stub)
+│   ├── control/         # pure_pursuit.py                                 (stub)
+│   ├── metrics/         # metrics.py                                      (stub)
+│   └── visualization/   # animator.py (Matplotlib çizim + animasyon)
+├── simulation/
+│   ├── scenarios/       # parallel_{easy,medium,hard}.yaml, perpendicular_{...}.yaml
+│   └── run_demo.py
+├── tests/               # pytest
+├── results/             # grafikler, CSV'ler, GIF'ler
+├── docs/  assets/  references/  cv/
+├── requirements.txt  pyproject.toml  CLAUDE.md
+```
+
 ---
 
-## 6. Deneyler
+## 06. Geliştirme araçları / simülasyon ortamı
 
-### 6.1 Senaryolar
-
-| ID | Senaryo | Açıklama | Zorluk |
-|---|---|---|---|
-| S1 | Paralel park – geniş | Boşluk ≈ 1.5 × araç boyu | Kolay |
-| S2 | Paralel park – dar | Boşluk ≈ 1.2 × araç boyu (çoklu manevra gerekir) | Zor |
-| S3 | Dik park | 90° park yeri, dar koridor | Orta |
-| S4 | Açılı park | 45° / 60° park yerleri | Orta |
-| S5 | Dar koridor + dik park | Koridor genişliği ≈ $R_{min}$ civarı | Zor |
-| S6 | Dinamik değişim | Planlama sonrası yeni engel veya hedefin değişmesi | Zor |
-| S7 | Rastgele park alanları | Rastgele üretilmiş N adet geometri (istatistiksel analiz) | Değişken |
-
-### 6.2 Deney Grupları
-
-- **D1 – Geometrik yol ve kinematik yol:** Düz geometrik yol araç modeline uygulanır ve kinematik planlayıcının yoluyla karşılaştırılır. Amaç, ilk yolun neden uygulanamadığını göstermektir.
-- **D2 – Planlayıcı karşılaştırması:** Hybrid A\*, State Lattice ve RRT\* tüm senaryolarda karşılaştırılır.
-- **D3 – Takip denetleyicisi karşılaştırması:** Aynı referans yol Pure Pursuit, Stanley ve MPC ile takip edilir.
-- **D4 – Geometri hassasiyeti:** Park boşluğu uzunluğu ve koridor genişliği taranarak başarı oranı ile manevra sayısı ölçülür.
-- **D5 – Belirsizlik dayanıklılığı:** Gürültü ve gecikme seviyesi artırılarak hedef hatası ve çarpışma oranı izlenir. Her ayar için ≥ 30 Monte Carlo koşusu yapılır.
-- **D6 – Ablasyon:** Yol düzeltmenin, analitik genişlemenin ve vites değişim cezasının etkisi tek tek ölçülür.
-
-### 6.3 Metrikler
-
-| Kategori | Metrik |
+| Bileşen | Araç / Kütüphane |
 |---|---|
-| Başarı | Başarı oranı (%), çarpışma oranı (%) |
-| Hesaplama | Planlama süresi (ms), genişletilen düğüm sayısı |
-| Yol kalitesi | Yol uzunluğu (m), vites değişim sayısı, maks./ort. eğrilik, toplam direksiyon değişimi |
-| Güvenlik | Engellere minimum mesafe (m) |
-| Takip | RMS yanal hata (m), RMS yönelim hatası (°) |
-| Hedef | Son konum hatası (m), son yönelim hatası (°), toplam manevra süresi (s) |
+| Dil | Python 3.11+ (3.11 veya 3.12) |
+| Sayısal hesaplama | NumPy, SciPy |
+| Geometri ve çarpışma | Shapely (≥ 2.0) |
+| Görselleştirme | Matplotlib (animasyon → GIF, Pillow) |
+| Senaryo tanımı | YAML (PyYAML) |
+| Sonuç analizi | pandas, tqdm |
+| Test | pytest |
+| Sürüm kontrolü | Git + GitHub (feature branch + PR) |
+| Referans implementasyon | [PythonRobotics](https://github.com/AtsushiSakai/PythonRobotics) (MIT) |
+
+**Simülatör:** Saf Python 2B kinematik simülatördür. ROS, Gazebo ve CARLA **kullanılmaz**. Rastgelelik içeren her yer `seed` parametresi alır.
+
+**Senaryo dosyası örneği** (`simulation/scenarios/parallel_hard.yaml`; yaw değerleri **derece**, pozlar **arka aks**):
+
+```yaml
+name: parallel_hard
+type: parallel
+difficulty: hard
+gap_ratio: 1.2                 # boşluk uzunluğu / araç boyu
+bounds: [0.0, 0.0, 32.0, 9.0]  # x_min, y_min, x_max, y_max (sınırlar duvar/kaldırım sayılır)
+safety_margin: 0.0
+spot: {center: [14.7, 1.25], yaw: 0.0, length: 5.4, width: 2.5}
+obstacles:                     # (kısaltılmış: dosyada 4 araç var)
+  - {type: car, center: [9.75, 1.25, 0.0]}
+  - {type: car, center: [19.65, 1.25, 0.0]}
+start: [18.4, 4.25, 0.0]
+goal: [13.35, 1.25, 0.0]
+```
+
+| Senaryo | Geometri |
+|---|---|
+| `parallel_easy / medium / hard` | Boşluk = araç boyu × 1.6 / 1.4 / 1.2 (7.2 / 6.3 / 5.4 m) |
+| `perpendicular_easy / medium / hard` | Park yeri genişliği = araç eni × 1.6 / 1.4 / 1.25, koridor 7 / 6 / 5 m, geri geri park |
+
+**PythonRobotics kullanımı:** Uyarlanan her dosyanın başına kaynak dosya, lisans (MIT, © Atsushi Sakai ve katkıcılar) ve yapılan değişiklikler yazılır. Uyarlanan dosyalar aşağıda listelenir:
+
+| Bizim dosya | Kaynak (PythonRobotics) | Durum |
+|---|---|---|
+| `src/planners/reeds_shepp.py` | `PathPlanning/ReedsSheppPath/` | TODO |
+| `src/planners/hybrid_astar.py` | `PathPlanning/HybridAStar/` | TODO |
+| `src/planners/rrt_star.py` | `PathPlanning/RRTStarReedsShepp/` | TODO |
+| `src/control/pure_pursuit.py` | `PathTracking/pure_pursuit/` | TODO |
 
 ---
 
-## 7. Sonuçlar
+## 07. Kurulum ve projeyi çalıştırma adımları
 
-> ⚠️ Bu bölüm deneyler tamamlandıkça güncellenecektir. Tablolardaki değerler şu an yer tutucudur.
+Gereksinim: **Python 3.11 veya üstü** (3.12.10 ile test edildi), Git. Kurulu sürümü görmek için: Windows'ta `py --list`, Linux/Mac'te `python3 --version`.
 
-### 7.1 Planlayıcı Karşılaştırması (D2)
+### Windows (PowerShell)
 
-| Senaryo | Planlayıcı | Başarı (%) | Süre (ms) | Uzunluk (m) | Vites Değişimi | Min. Mesafe (m) |
-|---|---|---|---|---|---|---|
-| S2 | Hybrid A\* | – | – | – | – | – |
-| S2 | State Lattice | – | – | – | – | – |
-| S2 | RRT\* | – | – | – | – | – |
+```powershell
+git clone https://github.com/berkannkcmn/autonomous-parking-motion-planning.git
+cd autonomous-parking-motion-planning
+py -3 -m venv .venv          # veya belirli sürüm: py -3.11 / py -3.12
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
 
-### 7.2 Takip Denetleyicisi Karşılaştırması (D3)
+> **Not:** `Activate.ps1` "running scripts is disabled on this system" hatası verirse, mevcut kullanıcı için betik çalıştırmaya izin verin ve tekrar deneyin:
+> ```powershell
+> Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+> ```
+> Yalnızca o oturum için: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
 
-| Senaryo | Denetleyici | RMS Yanal Hata (m) | Son Konum Hatası (m) | Son Yönelim Hatası (°) | Hesaplama (ms/adım) |
-|---|---|---|---|---|---|
-| S2 | Pure Pursuit | – | – | – | – |
-| S2 | Stanley | – | – | – | – |
-| S2 | MPC | – | – | – | – |
+### Linux / macOS (bash/zsh)
 
-### 7.3 Görseller
+```bash
+git clone https://github.com/berkannkcmn/autonomous-parking-motion-planning.git
+cd autonomous-parking-motion-planning
+python3 -m venv .venv        # python3 --version >= 3.11 olmalı
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+### Çalıştırma (her iki platformda aynı, repo kökünden)
+
+```bash
+pytest                                                  # testler
+python simulation/run_demo.py --scenario parallel_easy  # demo animasyonu
+python simulation/run_demo.py --scenario perpendicular_hard --planner hybrid_astar
+python simulation/run_demo.py --scenario parallel_hard --v -1 --steer-deg -30 --duration 5
+python simulation/run_demo.py --scenario parallel_easy --save results/demo.gif --no-show
+```
+
+`--planner` seçenekleri: `none`, `hybrid_astar`, `rrt_star`. Planlayıcı henüz yazılmamışsa demo aracı sabit bir `(v, steer)` komutuyla sürer. Kontrolcü henüz yazılmamışsa planlanan yolu doğrudan oynatır.
+
+Deney betiği `simulation/run_experiments.py`: **TODO** (Kişi C).
+
+---
+
+## 08. Test, deney, metrik ve örnek çıktılar
+
+### 8.1 Birim testleri
+
+- `tests/test_bicycle_model.py`: düz/geri hareket, dönüş yönü, maksimum direksiyonda tam çember ($R_{min}$ doğrulaması), direksiyon sınırlaması.
+- `tests/test_collision.py`: tüm senaryolarda başlangıç ve hedefin çarpışmasız olması, boşluk oranları, engel/sınır çarpışması, yönelime bağlılık, `min_clearance` değeri, güvenlik payı, çalışma anında engel ekleme.
+
+### 8.2 Deney matrisi
+
+**2 park tipi × 3 zorluk × 2 planlayıcı × 20 rastgele başlangıç = 240 koşu**
+
+| Faktör | Seviyeler |
+|---|---|
+| Park tipi | paralel, dik |
+| Zorluk | easy, medium, hard |
+| Planlayıcı | Hybrid A\*, RRT\* |
+| Başlangıç pozu | 20 rastgele (seed = 0…19), şeritte çarpışmasız örneklenir |
+
+Ek deneyler:
+
+- **Geometri hassasiyeti:** Boşluk oranı taranarak başarı oranı ve vites değişim sayısı ölçülür (TODO).
+- **Dinamik durum:** Yeni engel ekleme ve hedef kayması → yeniden planlama süresi ve başarısı (TODO).
+- **Başarısızlık analizi:** Başarısız koşular sınıflandırılır (yol bulunamadı / zaman aşımı / takipte çarpışma / hedefe ulaşamama) ve nedenleri incelenir (TODO).
+
+Zaman metrikleri **tek bir bilgisayarda** ölçülür. Donanım bilgisi: TODO.
+
+### 8.3 Metrikler
+
+| Metrik | Birim | Açıklama |
+|---|---|---|
+| Başarı oranı | % | Yol bulundu + takip edildi + tolerans içinde + çarpışma yok |
+| Son konum hatası | m | Son poz ile hedef arasındaki Öklid mesafesi |
+| Son yönelim hatası | ° | |
+| Vites değişim sayısı | adet | |
+| Yol uzunluğu | m | |
+| Min. engel mesafesi | m | Yol boyunca `min_clearance` minimumu |
+| Planlama süresi | ms | |
+| RMS takip hatası | m | Sürülen yolun referansa yanal mesafesi |
+
+### 8.4 Sonuç tablosu
+
+> ⚠️ Deneyler tamamlandıkça doldurulacak.
+
+| Park tipi | Zorluk | Planlayıcı | Başarı (%) | Konum hatası (m) | Yönelim hatası (°) | Vites değişimi | Yol uzunluğu (m) | Min. mesafe (m) | Planlama (ms) | RMS takip (m) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Paralel | easy | Hybrid A\* | – | – | – | – | – | – | – | – |
+| Paralel | easy | RRT\* | – | – | – | – | – | – | – | – |
+| Paralel | medium | Hybrid A\* | – | – | – | – | – | – | – | – |
+| Paralel | medium | RRT\* | – | – | – | – | – | – | – | – |
+| Paralel | hard | Hybrid A\* | – | – | – | – | – | – | – | – |
+| Paralel | hard | RRT\* | – | – | – | – | – | – | – | – |
+| Dik | easy | Hybrid A\* | – | – | – | – | – | – | – | – |
+| Dik | easy | RRT\* | – | – | – | – | – | – | – | – |
+| Dik | medium | Hybrid A\* | – | – | – | – | – | – | – | – |
+| Dik | medium | RRT\* | – | – | – | – | – | – | – | – |
+| Dik | hard | Hybrid A\* | – | – | – | – | – | – | – | – |
+| Dik | hard | RRT\* | – | – | – | – | – | – | – | – |
+
+### 8.5 Örnek çıktılar
 
 <!-- Deneyler tamamlandığında eklenecek -->
-<!-- ![Geometrik vs kinematik yol](results/figures/d1_geometric_vs_kinematic.png) -->
-<!-- ![Paralel park animasyonu](results/animations/s2_hybrid_astar_mpc.gif) -->
+<!-- ![Paralel park animasyonu](results/parallel_hard_hybrid_astar.gif) -->
 
-### 7.4 Tartışma
+TODO: animasyon GIF'leri, karşılaştırma grafikleri, başarısızlık örnekleri.
 
-Deney sonuçlarına göre şu sorular yanıtlanacaktır:
+### 8.6 Tartışma soruları
 
 - Hangi geometrilerde hangi planlayıcı daha başarılıdır ve neden?
-- Başarı, konum/yönelim hatası, hesaplama maliyeti ve güvenlik payı arasındaki ödünleşimler nelerdir?
-- Takip denetleyicisi seçimi, planlanan yolun uygulanabilirliğini nasıl etkiliyor?
-- Yöntemlerin güçlü ve zayıf yanlarını ortaya çıkaran senaryolar hangileridir?
+- Başarı, hata, hesaplama maliyeti ve güvenlik payı arasındaki ödünleşimler nelerdir?
+- Takip denetleyicisi planlanan yolun uygulanabilirliğini nasıl etkiliyor?
+- Yöntemlerin zayıf yanlarını ortaya çıkaran senaryolar hangileridir?
 
 ---
 
-## 8. Proje Yapısı
+## 09. Yol haritası ve düzenli ilerleme günlüğü
 
+### 9.1 Takvim
+
+| Hafta | Tarih | Hedef |
+|---|---|---|
+| 1 | 30 Kas – 6 Ara | Altyapı + Reeds–Shepp, Hybrid A\*, RRT\* çalışır halde. **6 Ara: birleştirme** |
+| 2 | 7 – 13 Ara | Pure Pursuit, smoothing, `run_experiments.py`, deney matrisinin koşulması |
+| 3 | 14 – 18 Ara | Dinamik senaryo, başarısızlık analizi, grafikler, README, demo videosu |
+
+```mermaid
+gantt
+    dateFormat  YYYY-MM-DD
+    title Proje Zaman Planı
+    section Hafta 1
+    Altyapı (iskelet)           :done, a0, 2026-11-30, 1d
+    Reeds–Shepp + Hybrid A*     :a1, 2026-11-30, 7d
+    RRT*                        :a2, 2026-11-30, 7d
+    Birleştirme                 :milestone, m1, 2026-12-06, 0d
+    section Hafta 2
+    Pure Pursuit + smoothing    :b1, 2026-12-07, 5d
+    Deneyler (run_experiments)  :b2, 2026-12-09, 5d
+    section Hafta 3
+    Dinamik yeniden planlama    :c1, 2026-12-14, 3d
+    Başarısızlık analizi        :c2, 2026-12-14, 4d
+    README + demo               :c3, 2026-12-16, 3d
+    Teslim                      :milestone, m2, 2026-12-18, 0d
 ```
-autonomous-parking/
-├── main.py
-├── requirements.txt
-├── scenarios/              # YAML park senaryoları
-├── src/
-│   ├── vehicle/            # Kinematik bisiklet modeli, parametreler
-│   ├── collision/          # Footprint, SAT, mesafe haritası
-│   ├── planning/
-│   │   ├── geometric.py    # Düz geometrik yol (referans)
-│   │   ├── reeds_shepp.py
-│   │   ├── hybrid_astar.py
-│   │   ├── state_lattice.py
-│   │   └── rrt_star.py
-│   ├── optimization/       # Yol düzeltme, NLP, hız profili
-│   ├── control/            # Pure Pursuit, Stanley, MPC
-│   └── sim/                # Simülasyon döngüsü, gürültü, görselleştirme
-├── experiments/
-│   ├── configs/
-│   └── run.py
-├── results/
-│   ├── figures/
-│   └── animations/
-├── tests/
-└── docs/
-```
+
+### 9.2 İlerleme günlüğü
+
+| Tarih | Yapılan çalışma | Mevcut durum / Sorun | Sonraki adım |
+|---|---|---|---|
+| 2026-11-30 | Proje iskeleti kuruldu: klasör yapısı, ortak arayüz, bisiklet modeli, ParkingEnv (YAML + shapely çarpışma), animatör, 6 senaryo, `run_demo.py`, testler, README/CLAUDE.md | Planlayıcılar, smoothing, Pure Pursuit, metrikler henüz stub | Kişi A: Reeds–Shepp; Kişi B: RRT\* iskeleti; Kişi C: Pure Pursuit + `run_experiments.py` |
+
+---
+
+## 10. Araştırma kaynakları ve referanslar
+
+1. Dolgov, D., Thrun, S., Montemerlo, M., & Diebel, J. (2010). *Path planning for autonomous vehicles in unknown semi-structured environments.* The International Journal of Robotics Research, 29(5), 485–501. — **Hybrid A\***
+2. Reeds, J. A., & Shepp, L. A. (1990). *Optimal paths for a car that goes both forwards and backwards.* Pacific Journal of Mathematics, 145(2), 367–393. — **Reeds–Shepp eğrileri**
+3. Karaman, S., & Frazzoli, E. (2011). *Sampling-based algorithms for optimal motion planning.* The International Journal of Robotics Research, 30(7), 846–894. — **RRT\***
+4. Paden, B., Čáp, M., Yong, S. Z., Yershov, D., & Frazzoli, E. (2016). *A survey of motion planning and control techniques for self-driving urban vehicles.* IEEE Transactions on Intelligent Vehicles, 1(1), 33–55. — **Survey**
+5. Zhang, X., Liniger, A., & Borrelli, F. (2021). *Optimization-based collision avoidance.* IEEE Transactions on Control Systems Technology, 29(3), 972–983 (arXiv:1711.03449). Ayrıca: Zhang, X., Liniger, A., Sakai, A., & Borrelli, F. (2018). *Autonomous parking using optimization-based collision avoidance.* IEEE CDC. — **OBCA**
+6. LaValle, S. M. (2006). *Planning Algorithms.* Cambridge University Press. http://lavalle.pl/planning/
+7. Snider, J. M. (2009). *Automatic steering methods for autonomous automobile path tracking.* Carnegie Mellon University, Robotics Institute, Tech. Rep. CMU-RI-TR-09-08. — **Pure Pursuit / Stanley**
+8. Sakai, A. et al. *PythonRobotics: Python sample codes for robotics algorithms.* https://github.com/AtsushiSakai/PythonRobotics (MIT License). arXiv:1808.10703.
+
+Ayrıntılı liste ve notlar: [references/README.md](references/README.md)
 
 ---
 
 ## Lisans
 
-MIT
-
----
-
-## Proje Üyeleri
-
-| Ad Soyad | Öğrenci No |
-|---|---|
-| Berkan Kocaman | 032390043 |
-| Muhammed Celil Ayhan | 032390059 |
-| Umut Çalışkan | 032390066 |
-| Hasan Emre Kartal | 032390081 |
+MIT (LICENSE dosyası: TODO). PythonRobotics'ten uyarlanan kodlar da MIT lisanslıdır ve kaynak notlarıyla belirtilir.
