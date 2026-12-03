@@ -92,6 +92,8 @@ RRT\* Reeds–Shepp'e bağımlıdır. Reeds–Shepp API'si (`src/planners/reeds_
 
 Hybrid A\* (`src/planners/hybrid_astar.py`, tamamlandı): `HybridAStarPlanner(config=HybridAStarConfig(...)).plan(start, goal, env)`. Çağrıdan sonra `planner.last_stats` (`PlanStats`: success, expansions, time_ms, cost, failure_reason) okunabilir; RRT\* de aynı alanları sunmalı ki metrikler ortak toplansın. `reverse_path(path)` bir yolu ters çevirir (yönleri de çevirir).
 
+Dinamik yeniden planlama (`src/planners/replanning.py`, tamamlandı): `ReplanningExecutor(planner, controller=None, config=ExecutorConfig()).run(env, events)` → `ExecutionResult`. Senaryolar `simulation/scenarios/dynamic/*.yaml` (`events:` bölümü), yükleme `load_dynamic_scenario("dynamic/<ad>")`. Olay zamanı **sürüş zamanıdır** (planlama beklemesi hariç). Kontrolcü verilirse her yeni referansta `controller.reset()` çağrılır (varsa) ve her adımda `controller.step(state, ref, dt)` kullanılır. `env`, olaylar tarafından değiştirilir; her koşu için senaryoyu yeniden yükleyin.
+
 `ParkingEnv` ek metotları: `point_clearance(xs, ys)` (vektörel nokta–engel mesafesi). `is_collision` içinde kesin sonucu değiştirmeyen hızlı bir ön kontrol var (mesafe ızgarası + 4 daire); `add_obstacle` ızgarayı geçersiz kılar.
 - `max_curvature` her zaman `params.max_curvature`'dan alınır. RS fonksiyonları engelleri **kontrol etmez**.
 

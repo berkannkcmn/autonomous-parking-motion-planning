@@ -1,0 +1,20 @@
+# DYNAMIC: perpendicular_easy + an obstacle (e.g. a shopping trolley, 1 x 1 m) appears
+# at t = 4 s in the area where the initial plan turns before reversing in.
+# Expected: path blocked -> re-plan -> success.
+name: dynamic_perpendicular_obstacle
+type: perpendicular
+difficulty: easy
+gap_ratio: 1.6            # stall width / vehicle width
+aisle_width: 7.0
+bounds: [0.0, 0.0, 30.0, 12.0]
+safety_margin: 0.0
+spot: {center: [14.44, 2.5], yaw: 90.0, length: 5.0, width: 2.88}
+obstacles:
+  - {type: car, center: [8.68, 2.5, 90.0]}
+  - {type: car, center: [11.56, 2.5, 90.0]}
+  - {type: car, center: [17.32, 2.5, 90.0]}
+  - {type: car, center: [20.2, 2.5, 90.0]}
+start: [4.0, 8.5, 0.0]
+goal: [14.44, 1.15, 90.0]
+events:
+  - {time: 4.0, type: obstacle, box: [15.5, 9.5, 16.5, 10.5]}
