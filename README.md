@@ -625,10 +625,47 @@ Ayrıntılar ve diğer figürler: [docs/basarisizlik_analizi.md](docs/basarisizl
 
 ### 8.6 Tartışma soruları
 
-- Hangi geometrilerde hangi planlayıcı daha başarılıdır ve neden?
-- Başarı, hata, hesaplama maliyeti ve güvenlik payı arasındaki ödünleşimler nelerdir?
-- Takip denetleyicisi planlanan yolun uygulanabilirliğini nasıl etkiliyor?
-- Yöntemlerin zayıf yanlarını ortaya çıkaran senaryolar hangileridir?
+Cevaplar bölüm 8.4–8.5'teki deneylere ve [docs/basarisizlik_analizi.md](docs/basarisizlik_analizi.md)'ye dayanır. Bütün sayılar 0.1 m güvenlik payıyla ölçüldü.
+
+**1. Hangi geometrilerde hangi planlayıcı daha başarılıdır ve neden?**
+
+Dar geometride Hybrid A\*, geniş geometride iki planlayıcı eşit başarılı; ama Hybrid A\* (kaba→ince) her durumda hem daha güvenilir hem daha hızlı.
+
+- **Dar paralel park, RRT\*'ın zayıf olduğu yer.** Deney matrisinde RRT\* `parallel_hard`'da 9/20, `parallel_medium`'da 16/20 başarılı; Hybrid A\* (kaba→ince) 120 koşunun hepsinde başarılı. Boşluk taramasında Hybrid A\* 1.25 × araç boyundan, RRT\* 1.275'ten itibaren yol buluyor. RRT\* 1.275–1.35 arasında %60–70'te kalıyor, %100'e ancak 1.40'ta ulaşıyor.
+- **Neden:** Sıkışık bir boşluğa girmek 3–7 vites değişimli bir manevra gerektiriyor. Bu manevraların C-uzayında kapladığı hacim çok küçük ("dar geçit" problemi). Hybrid A\*'ın sistematik araması, engelleri bilen 2B heuristic'i ve hedefe Reeds–Shepp ile analitik bağlanması bu geçidi deterministik olarak buluyor. RRT\*'ın rastgele örnekleri ise oraya düşmeyi beklemek zorunda: bütün RRT\* başarısızlıkları `max_iterations` ile bitiyor.
+- **Dar koridorlu dik park:** Hybrid A\* 3.5–8 m arasındaki 19 koridor genişliğinin hepsinde yol buluyor. RRT\* 4.75 m'nin altında %0–90'da kalıyor.
+- **Geniş geometride fark kalite ve sürede:** Dik parkta iki planlayıcı da %95–100 başarılı. Ama Hybrid A\* yolları daha kısa (18.2–18.7 m, RRT\* 18.9–19.8 m) ve engellere daha uzak (0.22–0.25 m, RRT\* 0.17–0.21 m). Planlama süresi kaba→ince ile 156–963 ms, RRT\* ile 2.8–4.0 s.
+- **RRT\*'ın tek üstünlüğü:** Eğriliği sınırın %90'ında tuttuğu için paralel parkta daha küçük son yönelim hatası bırakıyor (~0.3°, Hybrid A\* 1–1.7°).
+
+**2. Başarı, hata, hesaplama maliyeti ve güvenlik payı arasındaki ödünleşimler nelerdir?**
+
+- **Güvenlik payı ↔ çözülebilirlik.** 0.1 m'lik pay, takip hatasını (RMS 2.4–3.4 cm, en fazla 7.7 cm) rahatça karşılıyor; takipte hiçbir koşuda çarpışma olmadı. Bedeli: eski `parallel_hard` (1.2 × araç boyu) çözülemez hale geldi ve 1.3'e genişletildi. Hybrid A\* artık 1.25'in altında yol bulamıyor.
+- **Mesafe cezası ↔ vites değişimi ↔ süre.** Yumuşak mesafe cezası geniş geometrilerde en küçük mesafeyi 0.4–17 cm'den 21–27 cm'ye çıkardı; planlama süresi ~%20 arttı. Dar geometride ceza vites değişimi cezasıyla yarışıyor: planlayıcı fazladan bir vites değişimi yerine yakın geçmeyi seçiyor. 3.5 m koridorda bu yüzden sürüşte mesafe 0.7 cm'ye iniyor.
+- **Hesaplama süresi ↔ başarı (RRT\*).** İterasyon sınırını 3000'den 10 000'e çıkarmak başarıyı %70'ten %84'e çıkarıyor, ama süreyi ~5 katına (2 s → 10 s) çıkarıyor. Yol maliyeti değişmiyor (bölüm 7.4).
+- **Çözünürlük ↔ süre (Hybrid A\*).** Kaba→ince strateji önce 0.5 m'lik adımlarla arıyor, gerekirse 0.2 m'ye iniyor. Dik parkta 8–10 kat hız kazandırıyor; maliyet ve mesafe ince çözünürlükle aynı.
+- **Planlama süresi dinamik durumda güvenliğe dönüşüyor.** Araç yeniden planlama süresince duruyor. Kaba→ince ile bu bekleme 0.15–0.32 s, saf Hybrid A\* ile 2.3 s, RRT\* ile 2.8–3.5 s.
+- **Payı gevşetmek ↔ başarı.** Engel aracın payına girdiğinde payı başlangıçta gevşetmek, bu 7 durumun 7'sini çözdü. Bedeli, o yolların takip hatasına daha az pay bırakması.
+
+**3. Takip denetleyicisi planlanan yolun uygulanabilirliğini nasıl etkiliyor?**
+
+Kinematik olarak uygulanabilir bir yol, kontrolcü onu sürebilmedikçe yeterli değil. Pure Pursuit, ayarlandıktan sonra bir başarısızlık kaynağı olmaktan çıktı.
+
+- **Planlayıcı kontrolcüye pay bırakmalı.** RRT\*'ın tam direksiyon kilitli Reeds–Shepp yolları, direksiyon hızı sınırlı (40°/s) Pure Pursuit ile 28 yolun yalnızca 15'inde sürülebildi. Planlamada eğriliği %90'da tutmak bunu 28/28'e çıkardı.
+- **Kontrolcü yolun yapısına göre ayarlanmalı.** İlk ayarlar (1 m bakış mesafesi, 1 m/s) `perpendicular_hard`'da çarpıştırıyordu. Hybrid A\* yollarındaki anlık tam sağ ↔ tam sol geçişler için direksiyon hızına duyarlı hız ve kısa segmentlerde uzun bakış gerekti. Rastgele başlangıçlarda park oranı bu düzeltmelerle 50/60'tan 60/60'a çıktı.
+- **Ayarlandıktan sonra takip güvenilir.** Deney matrisinde planlanan 359 yolun 358'i, taramalarda Hybrid A\* yollarının 34/34'ü ve RRT\* yollarının 288/288'i park etti. Son konum hatası 1–3 cm.
+- **Kalan sınır kısa segmentler.** Dinamik hedef kaymasındaki tek başarısızlıkta yeniden planlanan yolun son ileri segmenti 0.99 m. Pure Pursuit geri manevradan sonra yönelimi bu mesafede düzeltemiyor (3.7°, tolerans 3°).
+- **Değerlendirme kuralı da sonucu etkiliyor.** Yürütücü aracı, toleransa girdiği anda, hâlâ hareket halindeyken başarılı sayıyordu. Konum hatası ~8 cm görünüyordu; kontrolcü bitince değerlendirildiğinde ~1.5 cm.
+
+**4. Yöntemlerin zayıf yanlarını ortaya çıkaran senaryolar hangileridir?**
+
+| Senaryo | Ortaya çıkan zayıflık |
+|---|---|
+| Dar paralel boşluk (≤ 1.35 × araç boyu) | RRT\*: dar geçit, başarı %45–70. Hybrid A\*: 1.25'in altında ayrıklaştırma sınırı (`exhausted`); yol kuramsal olarak var. |
+| 3.5 m koridorlu dik park | Mesafe cezası vites cezasına yeniliyor: sürüşte engele 0.7 cm. RRT\* bu genişlikte yol bulamıyor. |
+| Park yerinin ağzına düşen yeni engel | Kaba→ince bile 16 konumda yeniden planlayamıyor (12 `exhausted`, 4 `timeout`). Hepsi park yerine giden "tek kapı" bölgesinde. |
+| Araca çok yakın düşen engel | Güvenlik payı aracın kendi konumunu "çarpışmalı" yapıyor (`start_in_collision`). Başlangıçta payı gevşetmek çözdü. |
+| Hedef kayması | Yeniden planlanan kısa son segmenti Pure Pursuit tolerans içinde bitiremiyor (1/20). RRT\* ilk planda 4/20 başarısız. |
+| Park yerinin kapanması | Beklenen başarısızlık: üç planlayıcı da 20/20 durumu `goal_in_collision` ile tanıyıp çarpmadan duruyor. |
 
 ---
 
@@ -640,7 +677,7 @@ Ayrıntılar ve diğer figürler: [docs/basarisizlik_analizi.md](docs/basarisizl
 |---|---|---|---|
 | 1 | 30 Kas – 6 Ara | Altyapı + Reeds–Shepp, Hybrid A\*, RRT\* çalışır halde. **6 Ara: birleştirme** | Tamamlandı; birleştirme 3 Ara'da yapıldı |
 | 2 | 7 – 13 Ara | Pure Pursuit, smoothing, `run_experiments.py`, deney matrisinin koşulması | Erken tamamlandı (2 Ara) |
-| 3 | 14 – 18 Ara | Dinamik senaryo, başarısızlık analizi, grafikler, README, demo videosu | Demo videosu ve tartışma (8.6) dışında tamamlandı |
+| 3 | 14 – 18 Ara | Dinamik senaryo, başarısızlık analizi, grafikler, README, demo videosu | Demo videosu dışında tamamlandı |
 
 ```mermaid
 gantt

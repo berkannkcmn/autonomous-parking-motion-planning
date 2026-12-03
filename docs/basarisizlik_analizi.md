@@ -21,7 +21,8 @@
 | 7 | Kaba → ince çözünürlük uygulandı (`hybrid_astar_c2f`) | Dik park easy/medium'da 8–10 kat hız; maliyet ve en küçük mesafe ince çözünürlükle aynı. |
 | 8 | Kapalı döngüde takip bir başarısızlık kaynağı değil | Yol bulunan her koşu park etti: tarama noktalarında 34/34 (Hybrid A\*), 288/288 (RRT\*). Tek riskli durum 3.5 m koridor (sürüşte 0.7 cm). |
 | 9 | Dar geometride RRT\* Hybrid A\*'ın gerisinde | Paralel: RRT\* 1.275'ten, Hybrid A\* 1.25'ten itibaren çözüyor; 1.275–1.35'te RRT\* %60–70. Dik: koridor < 4.75 m'de RRT\* %0–90, Hybrid A\* %100. |
-| 10 | Güvenlik payının dinamik durumda yan etkisi | Yakına düşen bir engel paya girince planlayıcı aracın bulunduğu yerden plan yapamıyor (7 konum). |
+| 10 | Güvenlik payının dinamik durumda yan etkisi | Yakına düşen bir engel paya girince planlayıcı aracın bulunduğu yerden plan yapamıyordu (7 konum). Başlangıçta payı gevşetmek 7'sini de çözdü (bölüm 7.3). |
+| 11 | RRT\*'ın dar geometrideki başarısızlıkları kısmen iterasyon bütçesinden | 10 000 iterasyonla başarı %70 → %84, süre ~5 kat, maliyet aynı (bölüm 7.4). |
 
 Analiz sırasında Hybrid A\* maliyet fonksiyonunda bir **hata** bulundu ve düzeltildi (bkz. [Ek A](#ek-a-analiz-sırasında-bulunan-hata)).
 
