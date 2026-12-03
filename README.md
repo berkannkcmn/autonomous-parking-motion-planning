@@ -479,7 +479,7 @@ python simulation/make_figures.py all          # veya: gifs | overview | compare
 
 ### 8.1 Birim testleri
 
-`pytest` ile 16 dosyada 147 test (~70 s). Başlıcaları:
+`pytest` ile 16 dosyada 149 test (~70 s). Başlıcaları:
 
 - `tests/test_bicycle_model.py`: düz/geri hareket, dönüş yönü, maksimum direksiyonda tam çember ($R_{min}$ doğrulaması), direksiyon sınırlaması.
 - `tests/test_collision.py`: tüm senaryolarda başlangıç ve hedefin çarpışmasız olması, boşluk oranları, engel/sınır çarpışması, yönelime bağlılık, `min_clearance` değeri, güvenlik payı, çalışma anında engel ekleme.
@@ -682,19 +682,21 @@ Kinematik olarak uygulanabilir bir yol, kontrolcü onu sürebilmedikçe yeterli 
 ```mermaid
 gantt
     dateFormat  YYYY-MM-DD
-    title Proje Zaman Planı
-    section Hafta 1
+    title Proje Zaman Çizelgesi (gerçekleşen, 3 Ara itibarıyla)
+    section Altyapı ve planlayıcılar
     Altyapı (iskelet)           :done, a0, 2026-11-30, 1d
-    Reeds–Shepp + Hybrid A*     :done, a1, 2026-11-30, 7d
-    RRT*                        :done, a2, 2026-11-30, 7d
-    Birleştirme                 :milestone, m1, 2026-12-06, 0d
-    section Hafta 2
-    Pure Pursuit + smoothing    :done, b1, 2026-12-07, 5d
-    Deneyler (run_experiments)  :done, b2, 2026-12-09, 5d
-    section Hafta 3
-    Dinamik yeniden planlama    :done, c1, 2026-12-14, 3d
-    Başarısızlık analizi        :done, c2, 2026-12-14, 4d
-    README + demo               :c3, 2026-12-16, 3d
+    Reeds–Shepp + Hybrid A*     :done, a1, 2026-11-30, 1d
+    Kaba → ince Hybrid A*       :done, a3, 2026-12-02, 1d
+    RRT*                        :done, a2, 2026-11-30, 3d
+    Birleştirme (PR #1–#16)     :milestone, m1, 2026-12-03, 0d
+    section Kontrol ve deneyler
+    Pure Pursuit + smoothing    :done, b1, 2026-12-02, 1d
+    Deneyler (run_experiments)  :done, b2, 2026-12-02, 1d
+    section Analiz ve dokümantasyon
+    Dinamik yeniden planlama    :done, c1, 2026-11-30, 4d
+    Başarısızlık analizi        :done, c2, 2026-11-30, 4d
+    README görselleri           :done, c4, 2026-12-03, 1d
+    Demo videosu + final README :c3, 2026-12-14, 5d
     Teslim                      :milestone, m2, 2026-12-18, 0d
 ```
 
@@ -719,6 +721,7 @@ gantt
 | 2026-12-03 | Dinamik senaryoların deneyi: `run_dynamic_experiments.py` (3 senaryo × 3 planlayıcı × 20 rastgele başlangıç, Pure Pursuit), README 8.4.1; yürütücüde kontrolcü modunun bitiş koşulu düzeltildi; 4 test | 180 koşuda çarpışma yok; kapanan park yeri 60/60 doğru tanındı. Hybrid A\* (kaba→ince) 59/60 (1 yönelim 3.7°), RRT\* hedef kaymasında 15/20 (`max_iterations`). Yürütücü araç toleransa girdiği anda (hareket halindeyken) başarı sayıyordu → kontrolcü bitince değerlendiriliyor, konum hatası ~8 cm → ~1.5 cm. Engel haritası değişmedi | Yeniden planlanan yola smoothing; başlangıçta pay; RRT\* iterasyon sınırı |
 | 2026-12-03 | PR #1–#16 `main`'e birleştirildi. Yürütücüye `smoother` (her benimsenen yol smoothing'den geçer) ve başlangıçta güvenlik payı gevşetme (`relax_start_margin`) eklendi; dinamik deney smoothing ile yeniden koşuldu; `rrt_iteration_study.py`; 5 test | Engel haritasında payın içindeki 7 konumun 7'si de park etti (yeniden planlanıp park eden 25 → 32, %61 → %78). Smoothing dinamik sonuçları değiştirmedi; seed 18'in nedeni 0.99 m'lik son ileri segment. RRT\* 10 000 iterasyon: başarı %70 → %84, süre ~5 kat, maliyet aynı → varsayılan 3000 kaldı | Kısa son segment; RRT\*'ta ilk çözümden sonra iyileştirmeyi sınırlamak (Kişi B); final rapor, demo |
 | 2026-12-03 | Kısa son segment düzeltildi: Pure Pursuit'te uzun bakış (1.5 m) yalnızca tek yönlü dönen kısa segmentlerde, kısa S-eğrilerinde temel bakış (`short_lookahead_on_s_curves=False`); dinamik deney yeniden koşuldu; 2 test | Dinamik `parallel_goal_shift` seed 18: 3.7° → 0.44° (Hybrid A\* ve kaba→ince 60/60). Statik matris regresyon için yeniden koşuldu: park sonuçları aynı (343/360), yalnızca 2 koşuda yönelim hatası < 0.4° değişti. Süreler makine durumu yüzünden %15–35 farklı ölçüldüğü için yayımlanan statik tablo korundu | RRT\*'ta ilk çözümden sonra iyileştirmeyi sınırlamak (Kişi B); final rapor, demo |
+| 2026-12-03 | PR #18 birleştirildi, birleşmiş dallar temizlendi; README'deki eski bilgiler düzeltildi (test sayısı 149, Gantt şeması gerçekleşen tarihlere göre) | Teslim için açık iş: demo videosu | Demo videosu ve final README (Kişi D); RRT\* iyileştirme sınırı (Kişi B, isteğe bağlı) |
 
 ---
 
