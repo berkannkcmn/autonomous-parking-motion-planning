@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
+from src.common.types import State
+from src.common.utils import wrap_angle
 from src.environment.parking_env import ParkingEnv, ParkingSpot
 from src.vehicle.footprint import rectangle
 from src.vehicle.params import DEFAULT_PARAMS, VehicleParams
@@ -106,3 +110,28 @@ def min_parallel_slot_single_arc(params: VehicleParams = DEFAULT_PARAMS) -> floa
     half_w = params.width / 2.0
     r_of = math.hypot(r + half_w, params.wheelbase + params.front_overhang)
     return params.rear_overhang + math.sqrt(r_of**2 - (r - half_w) ** 2)
+
+
+def random_start(
+    env: ParkingEnv,
+    rng: np.random.Generator,
+    dx: float = 3.0,
+    dy: float = 0.5,
+    dyaw: float = math.radians(15.0),
+    max_tries: int = 1000,
+) -> State:
+    """Random collision-free start pose around ``env.start`` (in the driving lane).
+
+    Uniform in [x +- dx] x [y +- dy] x [yaw +- dyaw]; poses colliding with the (inflated)
+    footprint are rejected. Used for the random-start experiment matrix (README 8.2).
+    """
+    x0, y0, yaw0 = env.start
+    for _ in range(max_tries):
+        s = (
+            float(x0 + rng.uniform(-dx, dx)),
+            float(y0 + rng.uniform(-dy, dy)),
+            float(wrap_angle(yaw0 + rng.uniform(-dyaw, dyaw))),
+        )
+        if not env.is_collision(s):
+            return s
+    raise RuntimeError(f"no collision-free start found around {env.start} in {max_tries} tries")

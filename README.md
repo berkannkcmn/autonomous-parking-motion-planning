@@ -178,7 +178,7 @@ Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayı
 | Örnekleme | %10 hedef, %20 kök çevresinde Gauss (σ = 1.5 m, 30°), kalan düzgün | Kök çevresi örnekleri ağacın park yerinden çıkmasını sağlar |
 | Ebeveyn seçimi / rewire | Komşular (yarıçap $\propto (\log n / n)^{1/3}$, en çok 20) alt sınıra göre sıralanır ve budanır; rewire sonrası maliyet alt ağaca yayılır | RRT\* (Karaman & Frazzoli, 2011) |
 | Hedefe bağlanma | Her yeni düğümden çarpışmasız RS eğrisi denenir; süre/iterasyon dolana kadar en iyi çözüm tutulur | Hybrid A\*'ın analitik genişlemesinin karşılığı |
-| Eğrilik | Aracın en büyük eğriliğinin **0.9**'u | RS kenarları tam kilitte sürer; kontrolcüye düzeltme payı kalmaz. 5 seed × 6 senaryoda Pure Pursuit ile park edebilen yollar: 1.0 → 15/28, 0.9 → 28/28 |
+| Eğrilik | Aracın en büyük eğriliğinin **0.9**'u | RS kenarları tam kilitte sürer; kontrolcüye düzeltme payı kalmaz. 5 seed × 6 senaryoda Pure Pursuit ile park edebilen yollar: 1.0 → 15/28 (direksiyon hızına duyarlı son kontrolcüyle 26/28), 0.9 → 28/28 |
 | Sınırlar | 3000 iterasyon, 10 s | — |
 
 İlk ölçümler (20 seed): `perpendicular_hard` 20/20, `parallel_hard` 15/20 (6000 iterasyonla 17/20). Dar paralel park, rastgele örneklemenin bilinen zayıf noktası olan dar geçit problemidir.
@@ -433,7 +433,16 @@ python simulation/run_dynamic_demo.py --scenario dynamic/parallel_goal_shift
 python simulation/run_dynamic_demo.py --scenario dynamic/parallel_blocked_slot   # beklenen başarısızlık
 ```
 
-Deney betiği `simulation/run_experiments.py`: **TODO** (Kişi C).
+Deney matrisi (bölüm 8.2) `simulation/run_experiments.py` ile koşulur. Koşular **seri** çalışır, böylece planlama süreleri karşılaştırılabilir. Tam matris bu bilgisayarda ~20 dakika sürüyor.
+
+```bash
+python simulation/run_experiments.py                                  # 6 senaryo × 3 planlayıcı × 20 seed
+python simulation/run_experiments.py --seeds 3 --planners hybrid_astar_c2f   # hızlı deneme
+python simulation/run_experiments.py --scenarios parallel_hard --no-smooth
+python simulation/run_experiments.py --summarize-only                  # runs.csv'den özeti yeniden üret
+```
+
+Çıktılar `results/experiments/`: `runs.csv` (koşu başına bütün metrikler), `summary.csv`, `summary.md` (bölüm 8.4 tablosu), `meta.json` (bilgisayar, Python sürümü, ayarlar).
 
 ---
 
@@ -452,8 +461,8 @@ Deney betiği `simulation/run_experiments.py`: **TODO** (Kişi C).
 |---|---|
 | Park tipi | paralel, dik |
 | Zorluk | easy, medium, hard |
-| Planlayıcı | Hybrid A\*, RRT\* |
-| Başlangıç pozu | 20 rastgele (seed = 0…19), şeritte çarpışmasız örneklenir |
+| Planlayıcı | Hybrid A\* (kaba→ince, ana), RRT\*, Hybrid A\* (ince, süre karşılaştırması) |
+| Başlangıç pozu | 20 rastgele (seed = 0…19): senaryo başlangıcı çevresinde ±3 m, ±0.5 m, ±15°, çarpışmasız (`scenario_builder.random_start`) |
 
 Ek deneyler:
 
@@ -461,7 +470,7 @@ Ek deneyler:
 - **Dinamik durum:** `simulation/scenarios/dynamic/` altındaki senaryolar; ölçülenler: yeniden planlama sayısı, yeniden planlama süresi (ms), başarı. Engel konumu/zamanı ve hedef kayma miktarı taranarak genişletilebilir (TODO).
 - **Başarısızlık analizi:** `simulation/failure_analysis.py` (boşluk oranı ve koridor taramaları, dinamik engel konum haritası, Hybrid A\* ablasyonu, çözünürlük deneyi). Bulgular ve figürler: **[docs/basarisizlik_analizi.md](docs/basarisizlik_analizi.md)**. Öne çıkanlar: `exhausted` sonuçları fiziksel imkânsızlık değil; planlayıcı engellere mm düzeyinde yaklaşıyor (maliyette mesafe terimi yok); 0.1 m güvenlik payıyla eski `parallel_hard` (1.2) çözülemez hale geliyordu. **Ekip kararı (2026-12-02):** mesafe cezası + 0.1 m güvenlik payı bütün senaryolarda açık, `parallel_hard` 1.3'e genişletildi; deneylerde ana planlayıcı `hybrid_astar_c2f`.
 
-Zaman metrikleri **tek bir bilgisayarda** ölçülür. Donanım bilgisi: TODO.
+Zaman metrikleri **tek bir bilgisayarda** ölçülür: Intel Core 12. nesil (Family 6 Model 154), Windows 11, Python 3.12.10 (`results/experiments/meta.json`).
 
 ### 8.3 Metrikler
 
@@ -478,22 +487,36 @@ Zaman metrikleri **tek bir bilgisayarda** ölçülür. Donanım bilgisi: TODO.
 
 ### 8.4 Sonuç tablosu
 
-> ⚠️ Deneyler tamamlandıkça doldurulacak.
+6 senaryo × 3 planlayıcı × **20 rastgele başlangıç** (seed 0–19) = 360 koşu, 2026-12-02, tek bilgisayar (Intel 12. nesil, Windows 11, Python 3.12), seri koşu. Her koşu: planla → smoothing → Pure Pursuit (dt = 0.1 s). Başarı = yol bulundu + gerçek ayak iziyle çarpışma yok + son poz 0.1 m / 3° içinde. Hata, mesafe, vites ve uzunluk **başarılı koşuların ortalaması**; planlama süresi **tüm koşuların medyanı**. Ham veri: `results/experiments/runs.csv`.
 
 | Park tipi | Zorluk | Planlayıcı | Başarı (%) | Konum hatası (m) | Yönelim hatası (°) | Vites değişimi | Yol uzunluğu (m) | Min. mesafe (m) | Planlama (ms) | RMS takip (m) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Paralel | easy | Hybrid A\* | – | – | – | – | – | – | – | – |
-| Paralel | easy | RRT\* | – | – | – | – | – | – | – | – |
-| Paralel | medium | Hybrid A\* | – | – | – | – | – | – | – | – |
-| Paralel | medium | RRT\* | – | – | – | – | – | – | – | – |
-| Paralel | hard | Hybrid A\* | – | – | – | – | – | – | – | – |
-| Paralel | hard | RRT\* | – | – | – | – | – | – | – | – |
-| Dik | easy | Hybrid A\* | – | – | – | – | – | – | – | – |
-| Dik | easy | RRT\* | – | – | – | – | – | – | – | – |
-| Dik | medium | Hybrid A\* | – | – | – | – | – | – | – | – |
-| Dik | medium | RRT\* | – | – | – | – | – | – | – | – |
-| Dik | hard | Hybrid A\* | – | – | – | – | – | – | – | – |
-| Dik | hard | RRT\* | – | – | – | – | – | – | – | – |
+| Paralel | easy | Hybrid A\* (kaba→ince) | 100 | 0.019 | 0.69 | 1.2 | 8.9 | 0.24 | 38 | 0.030 |
+| Paralel | easy | RRT\* | 100 | 0.011 | 0.29 | 1.4 | 8.8 | 0.19 | 3471 | 0.026 |
+| Paralel | easy | Hybrid A\* | 95 | 0.017 | 0.88 | 1.2 | 8.7 | 0.22 | 172 | 0.030 |
+| Paralel | medium | Hybrid A\* (kaba→ince) | 100 | 0.027 | 1.23 | 1.4 | 8.5 | 0.20 | 206 | 0.031 |
+| Paralel | medium | RRT\* | 80 | 0.014 | 0.31 | 1.6 | 8.5 | 0.19 | 1152 | 0.026 |
+| Paralel | medium | Hybrid A\* | 100 | 0.028 | 1.29 | 1.4 | 8.5 | 0.20 | 144 | 0.031 |
+| Paralel | hard | Hybrid A\* (kaba→ince) | 100 | 0.022 | 1.73 | 3.5 | 8.4 | 0.17 | 166 | 0.030 |
+| Paralel | hard | RRT\* | 45 | 0.008 | 0.38 | 3.9 | 8.7 | 0.14 | 622 | 0.024 |
+| Paralel | hard | Hybrid A\* | 100 | 0.022 | 1.73 | 3.5 | 8.4 | 0.17 | 135 | 0.030 |
+| Dik | easy | Hybrid A\* (kaba→ince) | 100 | 0.013 | 0.02 | 1.0 | 18.7 | 0.25 | 212 | 0.033 |
+| Dik | easy | RRT\* | 100 | 0.013 | 0.59 | 1.0 | 18.9 | 0.20 | 3971 | 0.028 |
+| Dik | easy | Hybrid A\* | 100 | 0.010 | 0.05 | 1.0 | 18.7 | 0.25 | 1921 | 0.034 |
+| Dik | medium | Hybrid A\* (kaba→ince) | 100 | 0.013 | 0.01 | 1.0 | 18.4 | 0.25 | 156 | 0.032 |
+| Dik | medium | RRT\* | 100 | 0.014 | 0.67 | 1.4 | 19.8 | 0.21 | 3559 | 0.027 |
+| Dik | medium | Hybrid A\* | 100 | 0.009 | 0.05 | 1.0 | 18.4 | 0.25 | 1739 | 0.033 |
+| Dik | hard | Hybrid A\* (kaba→ince) | 100 | 0.012 | 0.10 | 1.0 | 18.2 | 0.22 | 963 | 0.033 |
+| Dik | hard | RRT\* | 95 | 0.015 | 0.34 | 1.5 | 19.4 | 0.17 | 2796 | 0.027 |
+| Dik | hard | Hybrid A\* | 100 | 0.012 | 0.10 | 1.0 | 18.2 | 0.22 | 716 | 0.033 |
+
+**Bulgular**
+
+- **Hybrid A\* (kaba→ince) 120/120** başarı ve dik parkta en hızlısı: medyan 156–963 ms. Saf Hybrid A\* dik easy/medium'da ~1.7–1.9 s (8–11 kat daha yavaş). Paralel parkta kaba aşama çoğu zaman sıkışık hedefte tükendiği için iki sürüm benzer (135–206 ms).
+- **RRT\*'ın bütün başarısızlıkları planlama aşamasında** (`max_iterations`): `parallel_hard` 9/20, `parallel_medium` 16/20, `perpendicular_hard` 19/20. Bu, dar geçit problemidir. Sıkışık paralel park, rastgele örneklemenin çok vitesli bir manevrayı bulmasını gerektirir. Planlanabilen **her** RRT\* yolu park etti.
+- **Takip:** 360 koşunun hiçbirinde çarpışma yok. Planlanan 359 yolun 358'i tolerans içinde park etti; tek istisna saf Hybrid A\*'ın bir `parallel_easy` koşusu (`goal_not_reached`). RMS takip hatası 2.4–3.4 cm; 0.1 m güvenlik payı bu hatayı rahatça karşılıyor.
+- **Yol kalitesi:** Hybrid A\* yolları dik parkta daha kısa (18.2–18.7 m, RRT\* 18.9–19.8 m) ve engellere daha uzak (0.22–0.25 m, RRT\* 0.17–0.21 m). RRT\* paralel parkta biraz daha az yönelim hatası bırakıyor (0.3° / 1–1.7°). Bunun sebebi, eğriliği %90'da tutarak kontrolcüye pay bırakması.
+- **Süre:** RRT\* süre bütçesinin çoğunu yolu iyileştirmeye harcadığı için (10 s / 3000 iterasyon) medyan 0.6–4 s. Paralel hard'daki düşük medyan, erken tükenen başarısız koşulardan geliyor.
 
 ### 8.5 Örnek çıktılar
 
@@ -555,6 +578,7 @@ gantt
 | 2026-12-02 | Pure Pursuit tamamlandı: segment bazlı takip, geri vites aynalaması, hız profili ve vites değişiminde durma, direksiyon hızı sınırı, son yayın devamında bakış noktası; yürütücü kontrolcü bitip hedefe varılmadıysa `goal_not_reached` ile duruyor; sürüşte çarpışma gerçek ayak iziyle kontrol ediliyor; 15 test | 6/6 senaryo kapalı döngüde park ediyor: konum ≤ 1.5 cm, yönelim ≤ 1.5°, en büyük takip hatası ≤ 7.7 cm. İlk ayarlar (1 m bakış, 1 m/s) `perpendicular_hard`'da çarpıyordu → tarama ile 0.5 m / 0.5 m/s | Metrikler, RRT\*, smoothing, `run_experiments.py` |
 | 2026-12-02 | RRT\* tamamlandı (RS kenarlı, hedeften büyüyen ağaç, çarpışmasız ön ek ile genişletme, kök çevresi örnekleme, ebeveyn seçimi + rewire, her düğümden hedefe RS bağlantısı, `seed` ile tekrarlanabilir); `metrics.py` tamamlandı; 8 + 6 test | RRT\* 20 seed: `perpendicular_hard` 20/20, `parallel_hard` 15/20. Tam kilitli RS yolları Pure Pursuit ile çoğu zaman sürülemiyordu (15/28) → planlamada eğrilik ×0.9 (28/28) | Smoothing, `run_experiments.py` |
 | 2026-12-02 | Smoothing tamamlandı: Reeds–Shepp kısayolları (planlayıcılarla aynı maliyet ağırlıkları + direksiyon değişimi, eğrilik girdinin tepesini aşmaz, mesafe düşmez, toplam kazanç ≥ %5); 6 test | Önce Dolgov gradyan inişi denendi: tam kilitli RS yaylarında hiçbir adım uygulanabilir olmadı. Kısayollar RRT\* yollarının 10/28'ini iyileştiriyor (`perpendicular_hard` vites 3 → 1), park oranı değişmiyor; Hybrid A\* yolları değişmiyor | `run_experiments.py` |
+| 2026-12-02 | `run_experiments.py` + rastgele başlangıç üreticisi; tam deney matrisi koşuldu (360 koşu, ~9 dk), README 8.4 tablosu dolduruldu; 5 test | Hybrid A\* (kaba→ince) 120/120, Hybrid A\* 119/120, RRT\* 104/120 (bütün başarısızlıklar planlamada: `parallel_hard` 9/20). Takipte hiç çarpışma yok. Pure Pursuit önce rastgele başlangıçlarda 10/60 başarısızdı → direksiyon hızına duyarlı hız + kısa segmentte uzun bakış (60/60) | Başarısızlık analizini RRT\* ve kapalı döngüyle tekrarlamak; GIF'ler; rol eşleştirmesi |
 
 ---
 

@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-02 16:32",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "system": "Windows 11",
+  "python": "3.12.10",
+  "scenarios": [
+    "parallel_easy",
+    "parallel_medium",
+    "parallel_hard",
+    "perpendicular_easy",
+    "perpendicular_medium",
+    "perpendicular_hard"
+  ],
+  "planners": [
+    "hybrid_astar_c2f",
+    "rrt_star",
+    "hybrid_astar"
+  ],
+  "seeds": 20,
+  "smoothing": true,
+  "dt": 0.1,
+  "goal_tolerance": [
+    0.1,
+    3.0
+  ]
+}
