@@ -69,7 +69,7 @@ def test_solves_all_scenarios(name):
 def test_open_space_both_search_directions(from_goal):
     env = ParkingEnv(bounds=(0.0, 0.0, 24.0, 12.0), obstacles=[box(10.0, 0.0, 11.0, 5.0)],
                      start=(3.0, 2.5, 0.0), goal=(17.0, 2.5, 0.0))
-    planner = HybridAStarPlanner(HybridAStarConfig(search_from_goal=from_goal))
+    planner = HybridAStarPlanner(HybridAStarConfig(search_from_goal=from_goal, max_extra_expansions=1000))
     path = planner.plan(env.start, env.goal, env)
     assert path is not None
     assert env.is_path_collision_free(path)
