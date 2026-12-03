@@ -341,6 +341,7 @@ goal: [13.35, 1.25, 0.0]
 |---|---|---|
 | `src/planners/reeds_shepp.py` | — (PythonRobotics'ten **uyarlanmadı**; formüller Reeds & Shepp 1990 §8, simetri yapısı OMPL `ReedsSheppStateSpace` formülasyonu, BSD-3) | Tamamlandı |
 | `src/planners/hybrid_astar.py` | — (PythonRobotics'ten **uyarlanmadı**; Dolgov vd. 2010 makalesinden yazıldı) | Tamamlandı |
+| `src/planners/coarse_to_fine.py` | — (projeye özgü; Hybrid A\* sarmalayıcısı) | Tamamlandı |
 | `src/planners/rrt_star.py` | `PathPlanning/RRTStarReedsShepp/` | TODO |
 | `src/control/pure_pursuit.py` | `PathTracking/pure_pursuit/` | TODO |
 
@@ -388,7 +389,7 @@ python simulation/run_demo.py --scenario parallel_hard --v -1 --steer-deg -30 --
 python simulation/run_demo.py --scenario parallel_easy --save results/demo.gif --no-show
 ```
 
-`--planner` seçenekleri: `none`, `hybrid_astar`, `rrt_star`, `reeds_shepp` (taban çizgisi: aramasız tek RS eğrisi; mevcut senaryoların hiçbirinde çarpışmasız tek eğri yok, bu beklenen bir sonuç). Planlayıcı henüz yazılmamışsa demo aracı sabit bir `(v, steer)` komutuyla sürer. Kontrolcü henüz yazılmamışsa planlanan yolu doğrudan oynatır.
+`--planner` seçenekleri: `none`, `hybrid_astar`, `hybrid_astar_c2f` (önce kaba 0.5 m, başarısızsa ince 0.2 m Hybrid A\*), `rrt_star`, `reeds_shepp` (taban çizgisi: aramasız tek RS eğrisi; mevcut senaryoların hiçbirinde çarpışmasız tek eğri yok, bu beklenen bir sonuç). Planlayıcı henüz yazılmamışsa demo aracı sabit bir `(v, steer)` komutuyla sürer. Kontrolcü henüz yazılmamışsa planlanan yolu doğrudan oynatır.
 
 Dinamik senaryolar (yeni engel / hedef kayması, yeniden planlama):
 
@@ -515,6 +516,7 @@ gantt
 | 2026-11-30 | Dinamik yeniden planlama: `ReplanningExecutor` (yeni engel / hedef kayması / takip hatası tetikleyicileri), YAML `events:`, 3 dinamik senaryo, animasyonda beliren engeller ve değişen referans, `run_dynamic_demo.py`, 10 test | Olaylar ilk sürümde planlama süresini içeren saate bağlıydı ve tekrarlanabilir değildi; sürüş zamanına taşındı. Kontrolcü modu sahte bir kontrolcüyle test edildi, Pure Pursuit ile henüz denenmedi | Pure Pursuit gelince kapalı döngü deneme; başarısızlık analizi için engel konumu taraması |
 | 2026-11-30 | Başarısızlık analizi altyapısı ve ilk sonuçlar (`failure_analysis.py`, `failure_plots.py`, `scenario_builder.py`), rapor `docs/basarisizlik_analizi.md` | Analiz, Hybrid A\* maliyetinde bir hata ortaya çıkardı (direksiyon cezası primitive başınaydı → metre başına yapıldı). Tek seferlik süre ölçümleri ~2.5 kat gürültülü → medyan kullanılıyor. **Ekip kararı gerekli:** güvenlik payı 0 mı 0.1 m mi? | Ekip kararı; mesafe maliyeti (Voronoi alanı); kaba→ince çözünürlük; RRT\* ve Pure Pursuit gelince analizlerin tekrarı |
 | 2026-11-30 | Hybrid A\*'a yumuşak mesafe cezası (varsayılan açık); analizler yeniden koşuldu, rapor güncellendi | 6 senaryonun 5'inde en küçük mesafe 0.6–17 cm → 21–27 cm. Dar geometrilerde (paralel ≤ 1.35, koridor < 4.25 m) hâlâ cm düzeyinde: ceza vites değişimi cezasıyla yarışıyor. **Ekip kararı hâlâ açık:** yalnızca ceza mı, + 0.1 m pay mı? | Ekip kararı; kaba→ince çözünürlük; Pure Pursuit ile kapalı döngü |
+| 2026-12-02 | Kaba → ince Hybrid A\* (`CoarseToFinePlanner`, `hybrid_astar_c2f`): önce 0.5 m primitive, başarısızsa 0.2 m; kaba yol için 0.15 m mesafe kapısı; 6 test | Dik park easy/medium 8–10 kat hızlı (1.4–1.6 s → 0.14–0.18 s), maliyet/mesafe ince ile aynı; `perpendicular_hard`'da kapı devreye giriyor (+0.4 s). Mesafe cezasını primitive içindeki her örnekte değerlendirmek denendi, `parallel_hard`'ı kötüleştirdiği için geri alındı | Ekip kararı: deneylerde varsayılan `hybrid_astar` mı `hybrid_astar_c2f` mi; güvenlik payı kararı hâlâ açık |
 
 ---
 
