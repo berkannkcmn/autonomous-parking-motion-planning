@@ -180,6 +180,22 @@ Planlayıcı her çağrıdan sonra `planner.last_stats` içinde genişleme sayı
 - Geri segmentlerde $v<0$ kullanılır ve geometri aynalanır (Snider, 2009).
 - Segment sonunda araç **durur**, sonra yön değiştirir.
 
+**Uygulama** (`src/control/pure_pursuit.py`, `PurePursuitController`):
+
+| Karar | Seçim | Gerekçe |
+|---|---|---|
+| Segment takibi | Yalnızca aktif segment; en yakın nokta yalnızca ileriye doğru aranır | İleri ve geri parçalar üst üste biner; tüm yolda arama yanlış parçaya atlar |
+| Bakış mesafesi | $l_0 = 0.5$ m, $k = 0$ | 6 senaryoda {0.5, 0.7, 1.0} m × {0, 0.3} s × {0.5, 1.0} m/s taraması: çarpışmasız ve ≤ 8 cm hatalı tek ayar. Daha uzun bakış `perpendicular_hard`'ın dar geri yaylarını iç taraftan kesiyor (27 cm → çarpışma). |
+| Hız | 0.5 m/s, ivme ≤ 1 m/s², segment sonunda $\sqrt{2ad}$ ile sıfıra iner | 1 m/s'de direksiyon hızı sınırı (40°/s) RS eğrilik geçişlerine yetişemiyor |
+| Direksiyon | ±35° ve 40°/s ile sınırlı; vites değişiminde araç **dururken** tekerlekler yeni açıya çevrilir | Gerçekçi direksiyon dinamiği |
+| Direksiyon hızına duyarlı hız | Önündeki 1.5 m'de gereken direksiyon değişimine göre $v \le \dot\delta_{max} \cdot s / \lvert\Delta\delta\rvert$ | Hybrid A\* yolları tam sağdan tam sola anlık geçiyor; 0.5 m/s'de tekerlekler bunun için ~0.9 m istiyor. Rastgele başlangıçlarda takip hatası 24 cm'ye çıkıyor ve araç çarpıyordu |
+| Kısa segmentler | 1 m'den kısa segmentlerde bakış mesafesi ≥ 1.5 m | Paralel parkın son kısa (0.2–0.6 m) manevralarında 0.5 m bakış birkaç cm'lik yanal hatayı aracı döndürerek düzeltiyor ve 4–8° yönelim hatası bırakıyordu |
+| Segment sonu | Bakış noktası segmentin son yayının **devamına** konur | Düz uzantı kısa tam kilitli parçalarda az direksiyon veriyordu (`parallel_hard` son yönelim hatası 3.8° → 1.5°) |
+
+**Kapalı döngü sonuçları** (`hybrid_astar_c2f` yolları, dt = 0.1 s): 6 nominal senaryonun hepsinde çarpışma yok; son konum hatası ≤ 1 cm, yönelim hatası ≤ 1.2°, RMS takip hatası 2.6–3.4 cm, en büyük takip hatası ≤ 7.7 cm, gerçek ayak izi mesafesi ≥ 16 cm. 60 rastgele başlangıçta (6 senaryo × 10 seed) **60/60** park; son iki düzeltme olmadan 50/60.
+
+**Çarpışma tanımı:** Planlayıcılar 0.1 m büyütülmüş ayak izini kullanır. Sürüş sırasındaki çarpışma ise **gerçek** ayak iziyle kontrol edilir (`env.is_collision(state, margin=0.0)`): güvenlik payı, takip hatasını karşılamak için vardır.
+
 ### 3.7 Dinamik durum ve yeniden planlama
 
 Uygulama: `src/planners/replanning.py` (`ReplanningExecutor`). Olaylar senaryo YAML'ının `events:` bölümünde tanımlanır ve **sürüş zamanına** göre tetiklenir. Sürüş zamanı, planlama beklemeleri hariç tutulan simülasyon saatidir; böylece olayın aracın hangi konumunda tetiklendiği bilgisayarın hızına bağlı olmaz ve deneyler tekrarlanabilir.
@@ -191,7 +207,7 @@ Uygulama: `src/planners/replanning.py` (`ReplanningExecutor`). Olaylar senaryo Y
 | **Takip hatası** (yalnızca kontrolcü modunda) | Araç referanstan `max_tracking_error` (0.5 m) fazla saparsa |
 
 - Yeniden planlama aracın **mevcut pozundan** yapılır. Planlama süresince araç durur; ölçülen süre simülasyon saatine bekleme olarak eklenir.
-- Kontrolcü yoksa araç planlanan yolu birebir izler ("ideal takip"). Böylece planlama etkileri takip etkilerinden ayrılabilir. Pure Pursuit hazır olunca `--controller pure_pursuit` ile kapalı döngü çalışır.
+- Kontrolcü yoksa araç planlanan yolu birebir izler ("ideal takip"). Böylece planlama etkileri takip etkilerinden ayrılabilir. `simulation/run_dynamic_demo.py --controller pure_pursuit` ile kapalı döngü çalışır. Kontrolcü yolu bitirdiği halde araç hedef toleransı dışındaysa koşu `goal_not_reached` ile biter.
 - Sonuç (`ExecutionResult`): başarı, başarısızlık nedeni (`initial_plan_failed`, `replan_failed`, `collision`, `obstacle_on_vehicle`, `timeout`, `goal_not_reached`), her yeniden planlamanın zamanı/nedeni/süresi ve planlayıcının kendi hata nedeni (ör. `goal_in_collision`, `exhausted`).
 
 
@@ -278,9 +294,9 @@ autonomous-parking-motion-planning/
 │   ├── common/          # types.py (ortak arayüz), utils.py (seed, yollar)
 │   ├── vehicle/         # params.py, bicycle_model.py, footprint.py
 │   ├── environment/     # parking_env.py (YAML → engeller, çarpışma, mesafe)
-│   ├── planners/        # reeds_shepp.py, hybrid_astar.py, rrt_star.py   (stub)
+│   ├── planners/        # reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py, rrt_star.py (stub)
 │   ├── optimization/    # smoothing.py                                    (stub)
-│   ├── control/         # pure_pursuit.py                                 (stub)
+│   ├── control/         # pure_pursuit.py
 │   ├── metrics/         # metrics.py                                      (stub)
 │   └── visualization/   # animator.py (Matplotlib çizim + animasyon)
 ├── simulation/
@@ -343,7 +359,7 @@ goal: [13.575, 1.25, 0.0]
 | `src/planners/hybrid_astar.py` | — (PythonRobotics'ten **uyarlanmadı**; Dolgov vd. 2010 makalesinden yazıldı) | Tamamlandı |
 | `src/planners/coarse_to_fine.py` | — (projeye özgü; Hybrid A\* sarmalayıcısı) | Tamamlandı |
 | `src/planners/rrt_star.py` | `PathPlanning/RRTStarReedsShepp/` | TODO |
-| `src/control/pure_pursuit.py` | `PathTracking/pure_pursuit/` | TODO |
+| `src/control/pure_pursuit.py` | — (PythonRobotics'ten **uyarlanmadı**; Snider 2009 raporundan yazıldı) | Tamamlandı |
 
 ---
 
@@ -518,6 +534,7 @@ gantt
 | 2026-11-30 | Hybrid A\*'a yumuşak mesafe cezası (varsayılan açık); analizler yeniden koşuldu, rapor güncellendi | 6 senaryonun 5'inde en küçük mesafe 0.6–17 cm → 21–27 cm. Dar geometrilerde (paralel ≤ 1.35, koridor < 4.25 m) hâlâ cm düzeyinde: ceza vites değişimi cezasıyla yarışıyor. **Ekip kararı hâlâ açık:** yalnızca ceza mı, + 0.1 m pay mı? | Ekip kararı; kaba→ince çözünürlük; Pure Pursuit ile kapalı döngü |
 | 2026-12-02 | Kaba → ince Hybrid A\* (`CoarseToFinePlanner`, `hybrid_astar_c2f`): önce 0.5 m primitive, başarısızsa 0.2 m; kaba yol için 0.15 m mesafe kapısı; 6 test | Dik park easy/medium 8–10 kat hızlı (1.4–1.6 s → 0.14–0.18 s), maliyet/mesafe ince ile aynı; `perpendicular_hard`'da kapı devreye giriyor (+0.4 s). Mesafe cezasını primitive içindeki her örnekte değerlendirmek denendi, `parallel_hard`'ı kötüleştirdiği için geri alındı | Ekip kararı: deneylerde varsayılan `hybrid_astar` mı `hybrid_astar_c2f` mi; güvenlik payı kararı hâlâ açık |
 | 2026-12-02 | Ekip kararları uygulandı: bütün senaryolarda mesafe cezası + 0.1 m güvenlik payı (`safety_margin: 0.1`), `parallel_hard` 1.2 → 1.3 (5.85 m); deneylerde ana planlayıcı `hybrid_astar_c2f` | 6/6 senaryo iki planlayıcıyla da çözülüyor; en küçük mesafe her yerde ≥ 17 cm (`parallel_hard`: 3 cm / 5 vites → 17 cm / 3 vites). Başarısızlık analizi bölüm 1–6 eski ayarlarla ölçüldü | Taramaları yeni varsayılanlarla yeniden koşmak; Pure Pursuit ile kapalı döngü |
+| 2026-12-02 | Pure Pursuit tamamlandı: segment bazlı takip, geri vites aynalaması, hız profili ve vites değişiminde durma, direksiyon hızı sınırı, son yayın devamında bakış noktası; yürütücü kontrolcü bitip hedefe varılmadıysa `goal_not_reached` ile duruyor; sürüşte çarpışma gerçek ayak iziyle kontrol ediliyor; 15 test | 6/6 senaryo kapalı döngüde park ediyor: konum ≤ 1.5 cm, yönelim ≤ 1.5°, en büyük takip hatası ≤ 7.7 cm. İlk ayarlar (1 m bakış, 1 m/s) `perpendicular_hard`'da çarpıyordu → tarama ile 0.5 m / 0.5 m/s | Metrikler, RRT\*, smoothing, `run_experiments.py` |
 
 ---
 

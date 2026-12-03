@@ -18,7 +18,7 @@ Otonom bir araç, park etmiş araçlar ve dar alanlar arasında kendisine ayrıl
 - Python 3.11+ (`requires-python >= 3.11`; 3.11 veya 3.12), saf Python 2B simülatör (Matplotlib animasyon). **ROS / Gazebo / CARLA yok.**
 - Kütüphaneler: numpy, scipy, matplotlib, shapely, pyyaml, pandas, tqdm, pytest, pillow. Yeni bağımlılık için ekip onayı gerekir.
 - Araç: kinematik bisiklet modeli, **arka aks referanslı**. L = 2.7 m, uzunluk 4.5 m, genişlik 1.8 m, arka çıkıntı 0.9 m, maks. direksiyon 35° (R_min ≈ 3.86 m). Tüm parametreler yalnızca `src/vehicle/params.py` içindedir (`DEFAULT_PARAMS`). Sayıları koda gömmeyin.
-- Kontrolcü: Pure Pursuit. Path ileri/geri segmentlere bölünür; vites değişiminde araç durur, sonra yön değiştirir.
+- Kontrolcü: Pure Pursuit. Path ileri/geri segmentlere bölünür; vites değişiminde araç durur, sonra yön değiştirir. `PurePursuitController(PurePursuitConfig(...)).step(state, ref, dt)`, `reset()`, `is_finished(state, ref)`; varsayılan 0.5 m bakış, 0.5 m/s. **Sürüş sırasında çarpışma** `env.is_collision(state, margin=0.0)` ile (gerçek ayak izi) kontrol edilir; büyütülmüş ayak izi yalnızca planlama içindir.
 - Referans implementasyon: PythonRobotics (AtsushiSakai, MIT). Uyarlanan her dosyanın başına kaynak dosya, lisans ve değişiklikler yazılır (stub'larda şablon var). Ayrıca README bölüm 06'daki tabloya eklenir.
 - Windows + Linux karışık ekip: dosya yolları için **her zaman `pathlib`** kullanılır; mutlak/kişisel yol yazılmaz (`src/common/utils.py` içindeki `REPO_ROOT`, `SCENARIO_DIR`, `RESULTS_DIR` kullanılır).
 - Rastgelelik içeren her şey `seed` parametresi alır (`src/common/utils.set_seed`).
@@ -54,9 +54,9 @@ src/common/        types.py (ortak arayüz), utils.py (seed, yollar, wrap_angle)
 src/vehicle/       params.py, bicycle_model.py (step), footprint.py      [çalışıyor]
 src/environment/   parking_env.py                                          [çalışıyor]
 src/visualization/ animator.py (draw_env, animate_path)                    [çalışıyor]
-src/planners/      reeds_shepp.py, hybrid_astar.py, rrt_star.py            [stub]
+src/planners/      reeds_shepp.py, hybrid_astar.py, coarse_to_fine.py, replanning.py [çalışıyor]; rrt_star.py [stub]
 src/optimization/  smoothing.py                                            [stub]
-src/control/       pure_pursuit.py                                         [stub]
+src/control/       pure_pursuit.py                                         [çalışıyor]
 src/metrics/       metrics.py (RunMetrics)                                 [stub]
 simulation/        run_demo.py, scenarios/*.yaml (parallel/perpendicular × easy/medium/hard)
 tests/             pytest testleri (pyproject.toml repo kökünü pythonpath'e ekler)
