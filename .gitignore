@@ -24,3 +24,5 @@ Thumbs.db
 
 # Raw experiment dumps (commit only summary CSVs / figures)
 results/raw/
+# Full-frame demo renders (video source material; README uses the small GIFs in assets/)
+results/demo/
