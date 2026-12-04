@@ -115,7 +115,8 @@ def _setup(context):
     actions += [gz, bridge, node, RegisterEventHandler(OnProcessExit(target_action=gz, on_exit=[Shutdown()]))]
     if lidar:
         actions.append(Node(package="parking_gz", executable="lidar_mapper", output="screen",
-                            parameters=[{"use_sim_time": True, "scenario": cfg["scenario"], "repo": cfg["repo"]}]))
+                            parameters=[{"use_sim_time": True, "scenario": cfg["scenario"], "repo": cfg["repo"],
+                                         "world_file": str(world)}]))
     if cfg["rviz"].lower() == "true":
         rviz_cfg = Path(get_package_share_directory("parking_gz")) / "rviz" / "parking.rviz"
         actions.append(Node(package="rviz2", executable="rviz2", arguments=["-d", str(rviz_cfg)],

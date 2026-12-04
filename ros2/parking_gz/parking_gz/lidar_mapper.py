@@ -6,7 +6,9 @@ Per scan (10 Hz):
       (``params.center_offset`` ahead of the rear axle, ``LIDAR.height`` above the ground)
     * classify by world height: ground (< 0.25 m), obstacle band (0.25-2.0 m), high (> 2 m)
     * 2D occupancy grid (log-odds): obstacle-band points -> hit cells; the rays to them and to
-      ground points -> free cells (vectorised ray sampling, <= MAX_RAYS rays per scan)
+      ground points -> free cells (vectorised ray sampling, <= MAX_RAYS rays per scan), only
+      where the beam is low (FREE_MAX_Z) and never in cells where car-height points were seen
+      (STICKY_HITS: ground visible under a high car must not clear the car)
     * 3D map: all points, voxel-downsampled (VOXEL m), with their class
 
 Publishes (map frame): /mapping/scan (live scan, by class), /mapping/grid (OccupancyGrid,
@@ -46,6 +48,15 @@ GROUND_Z, HIGH_Z = 0.25, 2.0  # [m] class boundaries (world height)
 # A ray clears a cell only where the beam is this low: a beam passing 1.9 m above a 1.5 m car
 # says nothing about the car, but one at <= 0.6 m would have hit anything car-sized.
 FREE_MAX_Z = 0.6
+# 2.5D rule: a cell in which car-height points were seen this many times is never cleared again.
+# Lidar beams pass under high cars (SUV/pickup ground clearance 0.3-0.5 m) and hit the ground
+# beneath/behind them; without this rule those many ground rays outvote the body hits.
+STICKY_HITS = 2
+# Virtual-scan free space (default): per azimuth bin, free only up to the closest car-height point.
+N_BINS = 720
+# Closer than this even the lowest beam (-30 deg from 1.9 m) passes above 0.25 m, so a low
+# obstacle could be missed: that ring is never cleared from the current pose.
+NEAR_COVER = (LIDAR.height - GROUND_Z) / math.tan(math.radians(-LIDAR.v_min_deg))  # ~2.86 m
 L_HIT, L_FREE, L_MIN, L_MAX = 0.85, -0.4, -2.0, 3.5  # log-odds
 OCC_L = 0.6  # log-odds above which a cell counts as occupied (p ~ 0.65)
 MAX_RAYS = 3000
@@ -57,7 +68,9 @@ class LidarMapper(Node):
     def __init__(self) -> None:
         super().__init__("lidar_mapper")
         for name, default in (("scenario", "parallel_hard"), ("repo", ""), ("resolution", 0.1),
-                              ("margin", 8.0), ("save_period", 5.0), ("out_dir", "")):
+                              ("margin", 8.0), ("save_period", 5.0), ("out_dir", ""),
+                              ("free_max_z", FREE_MAX_Z), ("world_file", ""), ("tag", ""),
+                              ("free_rule", "virtual_scan")):
             self.declare_parameter(name, default)
         gp = self.get_parameter
         add_repo_to_path(gp("repo").value or None)
@@ -65,6 +78,16 @@ class LidarMapper(Node):
 
         self.scenario = gp("scenario").value
         self.truth = ParkingEnv.from_scenario(self.scenario)  # evaluation only
+        self.free_max_z = float(gp("free_max_z").value)
+        self.free_rule = gp("free_rule").value  # virtual_scan | beam_height
+        # evaluation truth: every collision in the world file (cars + walls/curbs/hedges/bollards);
+        # without a world file only the scenario obstacles
+        world_file = gp("world_file").value
+        if world_file:
+            from parking_gz.world_obstacles import static_truth_polygons
+            self.truth_all = [poly for _, poly in static_truth_polygons(world_file)]
+        else:
+            self.truth_all = list(self.truth.obstacles)
         p = self.truth.params
         self.mount = (p.center_offset, 0.0, LIDAR.height)
         self.self_box = (p.length / 2 + 0.15, p.width / 2 + 0.15)  # half sizes around the sensor (body centre)
@@ -74,6 +97,9 @@ class LidarMapper(Node):
         self.origin = (x0 - m, y0 - m)
         self.nx, self.ny = int(math.ceil((x1 - x0 + 2 * m) / self.res)), int(math.ceil((y1 - y0 + 2 * m) / self.res))
         self.logodds = np.zeros((self.ny, self.nx), np.float32)
+        # how often a car-height (obstacle band) point was seen in each cell, over all scans
+        self.band_hits = np.zeros((self.ny, self.nx), np.uint16)
+        self.sticky = int(self.declare_parameter("sticky_hits", STICKY_HITS).value)
         self.voxels: dict[int, tuple[int, int]] = {}  # key -> (class, hits)
         self.vox_keys = np.zeros(0, np.int64)
         self.vox_cls = np.zeros(0, np.int8)
@@ -83,7 +109,7 @@ class LidarMapper(Node):
         self.t_last_grid = self.t_last_cloud = self.t_last_save = -1e9
         self.proc_ms: deque = deque(maxlen=50)
 
-        stem = Path(self.scenario).stem
+        stem = Path(self.scenario).stem + (f"_{gp('tag').value}" if gp("tag").value else "")
         base = Path(gp("out_dir").value or Path.home() / "parking_gz_results" / "maps")
         self.out = base / f"{stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         self.out.mkdir(parents=True, exist_ok=True)
@@ -158,12 +184,45 @@ class LidarMapper(Node):
         ok = (ix >= 0) & (ix < self.nx) & (iy >= 0) & (iy < self.ny)
         return ix[ok], iy[ok]
 
+    def _free_cells_virtual_scan(self, sx, sy, wx, wy, cls) -> np.ndarray:
+        """Free space from a virtual 2D scan of the car-height band.
+
+        Per azimuth bin: free from the near-coverage radius up to (closest car-height point - one
+        cell), and no further than the farthest ground point seen in that bin (beyond it nothing is
+        known). Ground seen BEYOND / UNDER an obstacle is never evidence of free space, and the
+        ring closer than NEAR_COVER (where even the lowest beam passes above 0.25 m) is not
+        cleared: a low obstacle there could be invisible."""
+        dx, dy = wx - sx, wy - sy
+        r = np.hypot(dx, dy)
+        b = ((np.arctan2(dy, dx) + math.pi) / (2 * math.pi) * N_BINS).astype(np.int64) % N_BINS
+        band, ground = cls == CLASS_OBST, cls == CLASS_GROUND
+        d_obs = np.full(N_BINS, np.inf, np.float32)
+        np.minimum.at(d_obs, b[band], r[band])
+        d_gnd = np.zeros(N_BINS, np.float32)
+        np.maximum.at(d_gnd, b[ground], r[ground])
+        length = np.minimum(d_obs - self.res, d_gnd)
+        ok = length > NEAR_COVER
+        if not ok.any():
+            return np.zeros(0, np.int64)
+        ang = (np.nonzero(ok)[0] + 0.5) / N_BINS * 2 * math.pi - math.pi
+        length = length[ok]
+        steps = np.arange(NEAR_COVER, LIDAR.range_max, self.res * 0.7, dtype=np.float32)
+        valid = steps[None, :] < length[:, None]
+        fx = sx + np.cos(ang)[:, None] * steps[None, :]
+        fy = sy + np.sin(ang)[:, None] * steps[None, :]
+        fxi, fyi = self._cells(fx[valid], fy[valid])
+        return np.unique(fyi * self.nx + fxi)
+
     def _update_grid(self, sx, sy, wx, wy, wz, cls) -> None:
         hit = cls == CLASS_OBST
         hx, hy = self._cells(wx[hit], wy[hit])
         hit_flat = np.unique(hy * self.nx + hx)
-        # free space: rays from the sensor to obstacle hits (stop one cell short) and to ground points,
-        # but only where the beam is low enough to have hit a car-sized obstacle (FREE_MAX_Z)
+        if self.free_rule == "virtual_scan":
+            free_flat = np.setdiff1d(self._free_cells_virtual_scan(sx, sy, wx, wy, cls), hit_flat, assume_unique=True)
+            self._apply(hit_flat, free_flat)
+            return
+        # "beam_height" (first version): rays from the sensor to obstacle hits (stop one cell short)
+        # and to ground points, only where the beam is low enough (FREE_MAX_Z)
         use = hit | (cls == CLASS_GROUND)
         ends = np.column_stack([wx[use], wy[use], wz[use]])
         if len(ends) > MAX_RAYS:
@@ -173,13 +232,20 @@ class LidarMapper(Node):
         k = int(math.ceil(LIDAR.range_max / self.res))
         steps = np.arange(k, dtype=np.float32) * self.res  # [k]
         beam_z = LIDAR.height + (ends[:, 2:3] - LIDAR.height) * steps[None, :] / np.maximum(dist[:, None], 1e-6)
-        valid = (steps[None, :] < (dist[:, None] - self.res)) & (beam_z <= FREE_MAX_Z)  # [n, k]
+        valid = (steps[None, :] < (dist[:, None] - self.res)) & (beam_z <= self.free_max_z)  # [n, k]
         with np.errstate(invalid="ignore", divide="ignore"):
             ux, uy = dx / np.maximum(dist, 1e-6), dy / np.maximum(dist, 1e-6)
         fx = sx + ux[:, None] * steps[None, :]
         fy = sy + uy[:, None] * steps[None, :]
         fxi, fyi = self._cells(fx[valid], fy[valid])
         free_flat = np.setdiff1d(np.unique(fyi * self.nx + fxi), hit_flat, assume_unique=True)
+        self._apply(hit_flat, free_flat)
+
+    def _apply(self, hit_flat: np.ndarray, free_flat: np.ndarray) -> None:
+        bh = self.band_hits.reshape(-1)
+        bh[hit_flat] = np.minimum(bh[hit_flat].astype(np.uint32) + 1, 65535).astype(np.uint16)
+        if self.sticky > 0:  # something car-high was seen here: ground seen UNDER it does not clear it
+            free_flat = free_flat[bh[free_flat] < self.sticky]
         g = self.logodds.reshape(-1)
         g[free_flat] = np.maximum(g[free_flat] + L_FREE, L_MIN)
         g[hit_flat] = np.minimum(g[hit_flat] + L_HIT, L_MAX)
@@ -241,38 +307,59 @@ class LidarMapper(Node):
         inside = (gx > x0) & (gx < x1) & (gy > y0) & (gy < y1)
         observed = np.abs(self.logodds) >= 0.05
         occ = self.logodds > OCC_L
-        obstacles = self.truth.obstacles
-        near = np.zeros_like(inside)
+        free = observed & (self.logodds < -0.05)
+        # per scenario obstacle (the parked cars): was it seen?
         per_obstacle = []
-        for i, poly in enumerate(obstacles):
+        for i, poly in enumerate(self.truth.obstacles):
             zone = shapely.contains_xy(poly.buffer(0.2), gx, gy)
-            near |= zone
             hits = int((occ & zone).sum())
             edge = shapely.contains_xy(poly.buffer(0.15), gx, gy) & ~shapely.contains_xy(poly.buffer(-0.15), gx, gy)
             per_obstacle.append({"index": i, "occupied_cells": hits, "detected": hits >= 5,
                                  "edge_seen": round(float((edge & occ).sum() / max(edge.sum(), 1)), 3)})
+        # cell-level truth: everything that physically collides (cars, walls, hedges, curbs, bollards)
+        near = np.zeros_like(inside)
+        truth_cells = np.zeros_like(inside)
+        for poly in self.truth_all:
+            near |= shapely.contains_xy(poly.buffer(0.2), gx, gy)
+            truth_cells |= shapely.contains_xy(poly, gx, gy)
         occ_in = occ & inside
         n_occ = int(occ_in.sum())
-        free_in = observed & ~occ & inside
-        truth_in = np.zeros_like(inside)
-        for poly in obstacles:
-            truth_in |= shapely.contains_xy(poly, gx, gy)
+        truly_free = inside & ~near
         return {
-            "scenario": self.scenario, "scans": self.n_scans,
+            "scenario": self.scenario, "scans": self.n_scans, "free_max_z": self.free_max_z,
+            "sticky_hits": self.sticky, "free_rule": self.free_rule,
             "coverage_workspace": round(float((observed & inside).sum() / inside.sum()), 3),
+            # share of the truly free workspace that the map marks free (what a planner could use)
+            "free_found": round(float((free & truly_free).sum() / max(truly_free.sum(), 1)), 3),
             "occupied_cells_workspace": n_occ,
             "precision_occupied": round(float((occ_in & near).sum() / n_occ), 3) if n_occ else None,
-            "free_cells_wrongly_on_obstacles": int((free_in & truth_in).sum()),
+            # free cells on top of a real obstacle: dangerous for planning on this map
+            "free_cells_wrongly_on_obstacles": int((free & truth_cells & inside).sum()),
             "obstacles_detected": f"{sum(o['detected'] for o in per_obstacle)}/{len(per_obstacle)}",
             "per_obstacle": per_obstacle,
             "voxels": int(len(self.vox_keys)),
             "mapping_ms_per_scan_median": round(float(np.median(self.proc_ms)), 1) if self.proc_ms else None,
         }
 
+    def _wrong_free_mask(self) -> np.ndarray:
+        """Cells the map calls free although a real obstacle is there (inside the workspace)."""
+        import shapely
+        x0, y0, x1, y1 = self.truth.bounds
+        xs = self.origin[0] + (np.arange(self.nx) + 0.5) * self.res
+        ys = self.origin[1] + (np.arange(self.ny) + 0.5) * self.res
+        gx, gy = np.meshgrid(xs, ys)
+        inside = (gx > x0) & (gx < x1) & (gy > y0) & (gy < y1)
+        truth = np.zeros_like(inside)
+        for poly in self.truth_all:
+            truth |= shapely.contains_xy(poly, gx, gy)
+        return (self.logodds < -0.05) & truth & inside
+
     def save(self) -> None:
         try:
             metrics = self.evaluate()
             (self.out / "metrics.json").write_text(json.dumps(metrics, indent=1))
+            np.savez_compressed(self.out / "grid.npz", logodds=self.logodds, origin=np.array(self.origin),
+                                resolution=self.res)
             self._save_png(metrics)
             self._save_ply()
         except Exception as exc:  # noqa: BLE001 -- never kill the mapper because of a plot
@@ -290,6 +377,13 @@ class LidarMapper(Node):
         prob = 1.0 / (1.0 + np.exp(-self.logodds))
         img = np.where(np.abs(self.logodds) < 0.05, 0.5, 1.0 - prob)  # unknown grey, free white, occupied black
         axes[0].imshow(img, origin="lower", extent=ext, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+        wrong = self._wrong_free_mask()
+        if wrong.any():  # free on top of a real obstacle -> magenta
+            overlay = np.zeros((*wrong.shape, 4))
+            overlay[wrong] = (1.0, 0.0, 1.0, 0.9)
+            axes[0].imshow(overlay, origin="lower", extent=ext, interpolation="nearest")
+        for poly in self.truth_all:  # every collision (walls, curbs, bollards), thin orange
+            axes[0].plot(*poly.exterior.xy, color="orange", lw=0.5)
         axes[0].set_title(f"occupancy grid ({self.n_scans} scans) | coverage {metrics['coverage_workspace']:.0%} | "
                           f"precision {metrics['precision_occupied']} | obstacles seen {metrics['obstacles_detected']}")
         vx, vy, vz, vc = self._voxel_points()

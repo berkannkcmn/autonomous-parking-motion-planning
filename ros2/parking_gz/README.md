@@ -32,18 +32,35 @@ Ego aracın tavanında 32 kanallı, 360° LiDAR var (`common.LidarSpec`: 1.9 m y
 görülür). `lidar_mapper` düğümü (`lidar:=true`, varsayılan) her taramayı:
 - aracın kendi gövdesine çarpan noktalardan ayıklar, odometri + montaj konumuyla haritaya taşır,
 - yüksekliğe göre ayırır: zemin (< 0.25 m), araç bandı (0.25–2 m, engel), yüksek (> 2 m: ağaç tepesi, bina),
-- **2D doluluk haritası** (log-odds, 0.1 m): engel noktaları "dolu"; ışınlar yalnızca ışının
-  ≤ 0.6 m yüksekte olduğu yerlerde "boş" işaretler (aracın üstünden geçen ışın onu "boş" yapmaz),
+- **2D doluluk haritası** (log-odds, 0.1 m): araç bandındaki noktalar "dolu". Boş alan **sanal 2D
+  taramadan** gelir: her yatay yön için yalnızca o yöndeki en yakın araç-yüksekliği noktasına kadar
+  (en fazla görülen en uzak zemin noktasına kadar) "boş"; engelin arkasında/altında görülen zemin boşluk
+  kanıtı sayılmaz; aracın ~2.9 m yakınındaki halka (en alçak ışın bile 0.25 m'nin üstünde) o anki
+  konumdan temizlenmez. Araç bandında ≥ 2 kez nokta görülen hücre bir daha boşaltılmaz (2.5D kuralı),
 - **3D harita**: bütün noktalar 0.15 m voksellerde birikir.
 
 RViz: canlı tarama, biriken 3D harita (yüksekliğe göre renkli), doluluk haritası. Her 5 s'de ve kapanışta
-`~/parking_gz_results/maps/<senaryo>_<zaman>/` altına `map.png` (doluluk + 3D üstten görünüş, gerçek
-engeller kırmızı), `map3d.ply` (MeshLab / CloudCompare) ve `metrics.json` (kapsama, kesinlik, hangi engel
-görüldü) yazılır. Gerçek engeller yalnızca bu değerlendirmede kullanılır.
+`~/parking_gz_results/maps/<senaryo>_<zaman>/` altına `map.png` (doluluk + 3D üstten görünüş; gerçek
+engeller kırmızı, bütün çarpışan şeyler turuncu, **engel üstünde yanlışlıkla boş** hücreler pembe),
+`grid.npz`, `map3d.ply` (MeshLab / CloudCompare) ve `metrics.json` yazılır. Değerlendirmede gerçek engel =
+dünya dosyasındaki bütün çarpışma şekilleri (araçlar, duvar, çit, bordür, direk); yalnızca değerlendirmede
+kullanılır.
 
-`parallel_hard` örneği: 4/4 araç algılandı, kesinlik 1.0, çalışma alanının %90'ı görüldü (park etmiş
-araçların arkasıyla bordür arası görünmez), tarama başına 10 ms. Performans: RTF 1.0; 1280×720 kamera
-103–107 fps (LiDAR'sız 110–118).
+**Neden sanal tarama:** ilk sürüm her ışını kendi yüksekliğine göre "boş" sayıyordu. LiDAR, yerden
+yüksekliği 30–50 cm olan SUV/pickup'ların altından zemini görüyor; o ışınlar araç gövdesinin altındaki
+hücreleri boşaltıyordu (2D harita "altı boş, üstü dolu"yu temsil edemez). Aynı sürüşte yan yana
+koşturulan üç haritalayıcı (engel üstünde yanlış boş hücre sayısı):
+
+| sahne | ışın yüksekliği (ilk) | + 2.5D kuralı | sanal tarama (varsayılan) | kapsama ilk → son |
+|---|---|---|---|---|
+| parallel_hard | 172 | 135 | **19** | %90 → %89 |
+| perpendicular_hard | 363 | 298 | **45** | %97 → %95 |
+| rastgele açılı (503) | 490 | 411 | **59** | %72 → %69 |
+| rastgele dik (505, 18 araç) | 4503 | 3778 | **111** | %66 → %56 |
+
+Kesinlik her yerde 1.0, araçların hepsi algılandı. Işın yükseklik eşiği (0.3 / 0.45 / 0.6 m) neredeyse
+etkisizdi (%1–5). Kapsamanın düşmesi bilinçli: emin olunmayan yer "bilinmiyor" kalır. Performans:
+RTF 1.0; 1280×720 kamera 103–107 fps (LiDAR'sız 110–118); tarama başına ~10 ms.
 
 Not: Planlayıcı şu an hâlâ `world_obstacles` (yer gerçeği) kullanır; LiDAR'dan engel çıkarıp planlayıcıya
 vermek ve boş park yeri tespiti sonraki adım.

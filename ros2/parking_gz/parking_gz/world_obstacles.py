@@ -138,6 +138,26 @@ def shapes_from_sdf(path: str | Path) -> dict[str, list[Shape]]:
     return out
 
 
+def static_truth_polygons(path: str | Path, band: tuple[float, float] = (0.05, 2.0)) -> list[tuple[str, Polygon]]:
+    """Ground projections of every collision in a world file at the pose written in the file
+    (parked cars, curbs, walls, hedges, bollards, decor vehicles; the ego car and the ground are
+    skipped). Offline ground truth for evaluating sensor-built maps -- no running Gazebo needed."""
+    root = ET.parse(path).getroot()
+    world = root.find("world")
+    shapes = shapes_from_sdf(path)
+    out: list[tuple[str, Polygon]] = []
+    for model in world.findall("model") if world is not None else []:
+        name = model.get("name")
+        if name in IGNORE_EXACT or name.startswith(IGNORE_PREFIX):
+            continue
+        tf = Tf.from_sdf(model.findtext("pose"))
+        for k, shape in enumerate(shapes.get(name, [])):
+            poly = project(shape, tf, band)
+            if poly is not None and not poly.is_empty:
+                out.append((f"{name}#{k}", poly))
+    return out
+
+
 def shapes_from_scene_model(model) -> list[Shape]:
     """Primitive visuals of a model from scene/info (used for models spawned at runtime)."""
     shapes: list[Shape] = []
