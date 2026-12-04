@@ -1,0 +1,343 @@
+"""Accumulate the roof lidar into maps and show / save what the car has "seen".
+
+Per scan (10 Hz):
+    * drop points on the ego car itself (box around the body in the sensor frame)
+    * sensor -> world with the ego pose closest in time (/ego/odom) and the fixed mount
+      (``params.center_offset`` ahead of the rear axle, ``LIDAR.height`` above the ground)
+    * classify by world height: ground (< 0.25 m), obstacle band (0.25-2.0 m), high (> 2 m)
+    * 2D occupancy grid (log-odds): obstacle-band points -> hit cells; the rays to them and to
+      ground points -> free cells (vectorised ray sampling, <= MAX_RAYS rays per scan)
+    * 3D map: all points, voxel-downsampled (VOXEL m), with their class
+
+Publishes (map frame): /mapping/scan (live scan, by class), /mapping/grid (OccupancyGrid,
+1 Hz), /mapping/cloud (accumulated voxels, 0.5 Hz). Every ``save_period`` s and at shutdown
+it writes to ``~/parking_gz_results/maps/<scenario>_<time>/``: map.png (occupancy grid + top
+view of the 3D map with the true obstacles overlaid), map3d.ply (open in MeshLab/CloudCompare)
+and metrics.json (coverage, precision vs. ground truth, which obstacles were seen).
+
+The ground truth (scenario obstacles) is used ONLY for this evaluation, never for mapping.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import signal
+import sys
+import time
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import rclpy
+from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.signals import SignalHandlerOptions
+from sensor_msgs.msg import PointCloud2, PointField
+from sensor_msgs_py import point_cloud2 as pc2
+from std_msgs.msg import Header
+
+from parking_gz.common import LIDAR, add_repo_to_path
+
+GROUND_Z, HIGH_Z = 0.25, 2.0  # [m] class boundaries (world height)
+# A ray clears a cell only where the beam is this low: a beam passing 1.9 m above a 1.5 m car
+# says nothing about the car, but one at <= 0.6 m would have hit anything car-sized.
+FREE_MAX_Z = 0.6
+L_HIT, L_FREE, L_MIN, L_MAX = 0.85, -0.4, -2.0, 3.5  # log-odds
+OCC_L = 0.6  # log-odds above which a cell counts as occupied (p ~ 0.65)
+MAX_RAYS = 3000
+VOXEL = 0.15  # [m]
+CLASS_GROUND, CLASS_OBST, CLASS_HIGH = 0, 1, 2
+
+
+class LidarMapper(Node):
+    def __init__(self) -> None:
+        super().__init__("lidar_mapper")
+        for name, default in (("scenario", "parallel_hard"), ("repo", ""), ("resolution", 0.1),
+                              ("margin", 8.0), ("save_period", 5.0), ("out_dir", "")):
+            self.declare_parameter(name, default)
+        gp = self.get_parameter
+        add_repo_to_path(gp("repo").value or None)
+        from src.environment.parking_env import ParkingEnv
+
+        self.scenario = gp("scenario").value
+        self.truth = ParkingEnv.from_scenario(self.scenario)  # evaluation only
+        p = self.truth.params
+        self.mount = (p.center_offset, 0.0, LIDAR.height)
+        self.self_box = (p.length / 2 + 0.15, p.width / 2 + 0.15)  # half sizes around the sensor (body centre)
+        self.res = float(gp("resolution").value)
+        x0, y0, x1, y1 = self.truth.bounds
+        m = float(gp("margin").value)
+        self.origin = (x0 - m, y0 - m)
+        self.nx, self.ny = int(math.ceil((x1 - x0 + 2 * m) / self.res)), int(math.ceil((y1 - y0 + 2 * m) / self.res))
+        self.logodds = np.zeros((self.ny, self.nx), np.float32)
+        self.voxels: dict[int, tuple[int, int]] = {}  # key -> (class, hits)
+        self.vox_keys = np.zeros(0, np.int64)
+        self.vox_cls = np.zeros(0, np.int8)
+        self.odom: deque = deque(maxlen=600)  # (t, x, y, yaw)
+        self.trajectory: list[tuple[float, float]] = []
+        self.n_scans = 0
+        self.t_last_grid = self.t_last_cloud = self.t_last_save = -1e9
+        self.proc_ms: deque = deque(maxlen=50)
+
+        stem = Path(self.scenario).stem
+        base = Path(gp("out_dir").value or Path.home() / "parking_gz_results" / "maps")
+        self.out = base / f"{stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.save_period = float(gp("save_period").value)
+
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.pub_scan = self.create_publisher(PointCloud2, "/mapping/scan", 5)
+        self.pub_grid = self.create_publisher(OccupancyGrid, "/mapping/grid", latched)
+        self.pub_cloud = self.create_publisher(PointCloud2, "/mapping/cloud", latched)
+        self.create_subscription(Odometry, "/ego/odom", self._on_odom, 50)
+        self.create_subscription(PointCloud2, LIDAR.topic + "/points", self._on_cloud, 3)
+        self.get_logger().info(f"mapping {self.nx}x{self.ny} cells @ {self.res} m -> {self.out}")
+
+    # ------------------------------------------------------------------ inputs
+    def _on_odom(self, msg: Odometry) -> None:
+        q = msg.pose.pose.orientation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        x, y = msg.pose.pose.position.x, msg.pose.pose.position.y
+        self.odom.append((t, x, y, yaw))
+        if not self.trajectory or math.hypot(x - self.trajectory[-1][0], y - self.trajectory[-1][1]) > 0.1:
+            self.trajectory.append((x, y))
+
+    def _pose_at(self, t: float):
+        if not self.odom:
+            return None
+        best = min(self.odom, key=lambda o: abs(o[0] - t))
+        return best if abs(best[0] - t) < 0.2 else None
+
+    def _on_cloud(self, msg: PointCloud2) -> None:
+        t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        pose = self._pose_at(t)
+        if pose is None:
+            return
+        t0 = time.perf_counter()
+        pts = pc2.read_points_numpy(msg, field_names=("x", "y", "z"), skip_nans=True).astype(np.float32)
+        pts = pts[np.isfinite(pts).all(axis=1)]
+        hx, hy = self.self_box
+        pts = pts[~((np.abs(pts[:, 0]) < hx) & (np.abs(pts[:, 1]) < hy))]  # the ego car itself
+        if len(pts) == 0:
+            return
+        _, x, y, yaw = pose
+        c, s = math.cos(yaw), math.sin(yaw)
+        mx, my, mz = self.mount
+        sx, sy = x + c * mx - s * my, y + s * mx + c * my  # sensor position in the world
+        wx = sx + c * pts[:, 0] - s * pts[:, 1]
+        wy = sy + s * pts[:, 0] + c * pts[:, 1]
+        wz = mz + pts[:, 2]
+        cls = np.where(wz < GROUND_Z, CLASS_GROUND, np.where(wz <= HIGH_Z, CLASS_OBST, CLASS_HIGH)).astype(np.int8)
+        self._update_grid(sx, sy, wx, wy, wz, cls)
+        self._update_voxels(wx, wy, wz, cls)
+        self.n_scans += 1
+        self.proc_ms.append((time.perf_counter() - t0) * 1000)
+
+        stamp = msg.header.stamp
+        self.pub_scan.publish(self._cloud_msg(stamp, wx[::2], wy[::2], wz[::2], cls[::2]))
+        if t - self.t_last_grid >= 1.0:
+            self.t_last_grid = t
+            self.pub_grid.publish(self._grid_msg(stamp))
+        if t - self.t_last_cloud >= 2.0:
+            self.t_last_cloud = t
+            pc = self._voxel_points()
+            self.pub_cloud.publish(self._cloud_msg(stamp, *pc))
+        if t - self.t_last_save >= self.save_period:
+            self.t_last_save = t
+            self.save()
+
+    # ------------------------------------------------------------------ mapping
+    def _cells(self, wx, wy):
+        ix = ((wx - self.origin[0]) / self.res).astype(np.int64)
+        iy = ((wy - self.origin[1]) / self.res).astype(np.int64)
+        ok = (ix >= 0) & (ix < self.nx) & (iy >= 0) & (iy < self.ny)
+        return ix[ok], iy[ok]
+
+    def _update_grid(self, sx, sy, wx, wy, wz, cls) -> None:
+        hit = cls == CLASS_OBST
+        hx, hy = self._cells(wx[hit], wy[hit])
+        hit_flat = np.unique(hy * self.nx + hx)
+        # free space: rays from the sensor to obstacle hits (stop one cell short) and to ground points,
+        # but only where the beam is low enough to have hit a car-sized obstacle (FREE_MAX_Z)
+        use = hit | (cls == CLASS_GROUND)
+        ends = np.column_stack([wx[use], wy[use], wz[use]])
+        if len(ends) > MAX_RAYS:
+            ends = ends[np.random.default_rng(self.n_scans).choice(len(ends), MAX_RAYS, replace=False)]
+        dx, dy = ends[:, 0] - sx, ends[:, 1] - sy
+        dist = np.hypot(dx, dy)
+        k = int(math.ceil(LIDAR.range_max / self.res))
+        steps = np.arange(k, dtype=np.float32) * self.res  # [k]
+        beam_z = LIDAR.height + (ends[:, 2:3] - LIDAR.height) * steps[None, :] / np.maximum(dist[:, None], 1e-6)
+        valid = (steps[None, :] < (dist[:, None] - self.res)) & (beam_z <= FREE_MAX_Z)  # [n, k]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            ux, uy = dx / np.maximum(dist, 1e-6), dy / np.maximum(dist, 1e-6)
+        fx = sx + ux[:, None] * steps[None, :]
+        fy = sy + uy[:, None] * steps[None, :]
+        fxi, fyi = self._cells(fx[valid], fy[valid])
+        free_flat = np.setdiff1d(np.unique(fyi * self.nx + fxi), hit_flat, assume_unique=True)
+        g = self.logodds.reshape(-1)
+        g[free_flat] = np.maximum(g[free_flat] + L_FREE, L_MIN)
+        g[hit_flat] = np.minimum(g[hit_flat] + L_HIT, L_MAX)
+
+    def _update_voxels(self, wx, wy, wz, cls) -> None:
+        ix = np.floor(wx / VOXEL).astype(np.int64) + 2**20
+        iy = np.floor(wy / VOXEL).astype(np.int64) + 2**20
+        iz = np.floor(wz / VOXEL).astype(np.int64) + 2**10
+        keys = (ix << 32) | (iy << 11) | iz
+        keys, first = np.unique(keys, return_index=True)
+        allk = np.concatenate([self.vox_keys, keys])
+        allc = np.concatenate([self.vox_cls, cls[first]])
+        self.vox_keys, idx = np.unique(allk, return_index=True)
+        self.vox_cls = allc[idx]
+
+    def _voxel_points(self):
+        k = self.vox_keys
+        iz = (k & (2**11 - 1)) - 2**10
+        iy = ((k >> 11) & (2**21 - 1)) - 2**20
+        ix = (k >> 32) - 2**20
+        return ((ix + 0.5) * VOXEL).astype(np.float32), ((iy + 0.5) * VOXEL).astype(np.float32), \
+               ((iz + 0.5) * VOXEL).astype(np.float32), self.vox_cls
+
+    # ------------------------------------------------------------------ messages
+    @staticmethod
+    def _cloud_msg(stamp, x, y, z, cls) -> PointCloud2:
+        """x, y, z + intensity (= class: 0 ground, 1 obstacle band, 2 high), built from raw bytes."""
+        data = np.column_stack([x, y, z, cls.astype(np.float32)]).astype(np.float32)
+        msg = PointCloud2()
+        msg.header = Header(stamp=stamp, frame_id="map")
+        msg.height, msg.width = 1, len(data)
+        msg.fields = [PointField(name=n, offset=4 * i, datatype=PointField.FLOAT32, count=1)
+                      for i, n in enumerate(("x", "y", "z", "intensity"))]
+        msg.is_bigendian, msg.point_step, msg.row_step, msg.is_dense = False, 16, 16 * len(data), True
+        msg.data = data.tobytes()
+        return msg
+
+    def _grid_msg(self, stamp) -> OccupancyGrid:
+        msg = OccupancyGrid()
+        msg.header = Header(stamp=stamp, frame_id="map")
+        msg.info.resolution = self.res
+        msg.info.width, msg.info.height = self.nx, self.ny
+        msg.info.origin.position.x, msg.info.origin.position.y = self.origin
+        msg.info.origin.orientation.w = 1.0
+        prob = 1.0 / (1.0 + np.exp(-self.logodds))
+        data = np.where(np.abs(self.logodds) < 0.05, -1, np.round(prob * 100)).astype(np.int8)
+        msg.data = data.reshape(-1).tolist()
+        return msg
+
+    # ------------------------------------------------------------------ evaluation / saving
+    def evaluate(self) -> dict:
+        import shapely
+        from shapely.geometry import box
+
+        x0, y0, x1, y1 = self.truth.bounds
+        xs = self.origin[0] + (np.arange(self.nx) + 0.5) * self.res
+        ys = self.origin[1] + (np.arange(self.ny) + 0.5) * self.res
+        gx, gy = np.meshgrid(xs, ys)
+        inside = (gx > x0) & (gx < x1) & (gy > y0) & (gy < y1)
+        observed = np.abs(self.logodds) >= 0.05
+        occ = self.logodds > OCC_L
+        obstacles = self.truth.obstacles
+        near = np.zeros_like(inside)
+        per_obstacle = []
+        for i, poly in enumerate(obstacles):
+            zone = shapely.contains_xy(poly.buffer(0.2), gx, gy)
+            near |= zone
+            hits = int((occ & zone).sum())
+            edge = shapely.contains_xy(poly.buffer(0.15), gx, gy) & ~shapely.contains_xy(poly.buffer(-0.15), gx, gy)
+            per_obstacle.append({"index": i, "occupied_cells": hits, "detected": hits >= 5,
+                                 "edge_seen": round(float((edge & occ).sum() / max(edge.sum(), 1)), 3)})
+        occ_in = occ & inside
+        n_occ = int(occ_in.sum())
+        free_in = observed & ~occ & inside
+        truth_in = np.zeros_like(inside)
+        for poly in obstacles:
+            truth_in |= shapely.contains_xy(poly, gx, gy)
+        return {
+            "scenario": self.scenario, "scans": self.n_scans,
+            "coverage_workspace": round(float((observed & inside).sum() / inside.sum()), 3),
+            "occupied_cells_workspace": n_occ,
+            "precision_occupied": round(float((occ_in & near).sum() / n_occ), 3) if n_occ else None,
+            "free_cells_wrongly_on_obstacles": int((free_in & truth_in).sum()),
+            "obstacles_detected": f"{sum(o['detected'] for o in per_obstacle)}/{len(per_obstacle)}",
+            "per_obstacle": per_obstacle,
+            "voxels": int(len(self.vox_keys)),
+            "mapping_ms_per_scan_median": round(float(np.median(self.proc_ms)), 1) if self.proc_ms else None,
+        }
+
+    def save(self) -> None:
+        try:
+            metrics = self.evaluate()
+            (self.out / "metrics.json").write_text(json.dumps(metrics, indent=1))
+            self._save_png(metrics)
+            self._save_ply()
+        except Exception as exc:  # noqa: BLE001 -- never kill the mapper because of a plot
+            self.get_logger().warn(f"saving failed: {exc}")
+
+    def _save_png(self, metrics: dict) -> None:
+        os.environ.setdefault("MPLBACKEND", "Agg")
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        x0, y0 = self.origin
+        ext = (x0, x0 + self.nx * self.res, y0, y0 + self.ny * self.res)
+        fig, axes = plt.subplots(2, 1, figsize=(12, 9), constrained_layout=True)
+        prob = 1.0 / (1.0 + np.exp(-self.logodds))
+        img = np.where(np.abs(self.logodds) < 0.05, 0.5, 1.0 - prob)  # unknown grey, free white, occupied black
+        axes[0].imshow(img, origin="lower", extent=ext, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+        axes[0].set_title(f"occupancy grid ({self.n_scans} scans) | coverage {metrics['coverage_workspace']:.0%} | "
+                          f"precision {metrics['precision_occupied']} | obstacles seen {metrics['obstacles_detected']}")
+        vx, vy, vz, vc = self._voxel_points()
+        sel = vc != CLASS_GROUND
+        axes[1].set_facecolor("#202020")
+        sc = axes[1].scatter(vx[sel], vy[sel], c=vz[sel], s=1.2, cmap="turbo", vmin=0.0, vmax=6.0, linewidths=0)
+        g = vc == CLASS_GROUND
+        axes[1].scatter(vx[g], vy[g], c="#555555", s=0.4, linewidths=0)
+        fig.colorbar(sc, ax=axes[1], label="height [m]", shrink=0.8)
+        axes[1].set_title(f"3D map, top view ({len(vx)} voxels of {VOXEL} m; grey = ground)")
+        for ax in axes:
+            for poly in self.truth.obstacles:
+                ax.plot(*poly.exterior.xy, color="red", lw=0.9)
+            bx0, by0, bx1, by1 = self.truth.bounds
+            ax.plot([bx0, bx1, bx1, bx0, bx0], [by0, by0, by1, by1, by0], "--", color="deepskyblue", lw=0.9)
+            if len(self.trajectory) > 1:
+                ax.plot(*zip(*self.trajectory), color="lime", lw=1.5)
+            ax.set_xlim(ext[0], ext[1]); ax.set_ylim(ext[2], ext[3]); ax.set_aspect("equal")
+        fig.suptitle("red = true obstacles (evaluation only), blue = workspace, green = driven path", fontsize=9)
+        fig.savefig(self.out / "map.png", dpi=110)
+        plt.close(fig)
+
+    def _save_ply(self) -> None:
+        vx, vy, vz, vc = self._voxel_points()
+        colors = np.array([[110, 110, 110], [255, 90, 40], [70, 160, 255]], np.uint8)[vc]
+        with (self.out / "map3d.ply").open("w") as f:
+            f.write(f"ply\nformat ascii 1.0\nelement vertex {len(vx)}\nproperty float x\nproperty float y\n"
+                    "property float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n")
+            np.savetxt(f, np.column_stack([vx, vy, vz, colors]), fmt="%.3f %.3f %.3f %d %d %d")
+
+
+def main(args=None) -> None:
+    stop = {"flag": False}
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    signal.signal(signal.SIGINT, lambda *_: stop.update(flag=True))
+    signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
+    node = LidarMapper()
+    try:
+        while rclpy.ok() and not stop["flag"]:
+            rclpy.spin_once(node, timeout_sec=0.1)
+    finally:
+        node.save()
+        node.get_logger().info(f"maps saved to {node.out}")
+        node.destroy_node()
+        rclpy.try_shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
+
+
+if __name__ == "__main__":
+    main()

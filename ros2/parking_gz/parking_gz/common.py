@@ -53,6 +53,31 @@ class GzVehicleGeometry:
 GZ_GEOMETRY = GzVehicleGeometry()
 
 
+@dataclass(frozen=True)
+class LidarSpec:
+    """Roof lidar of the ego car (32 channels, 360 deg; similar to an Ouster OS1-32 wide).
+
+    The vertical field of view looks further down (-30 deg) than a VLP-16 (+-15 deg): with the
+    sensor at 1.9 m, the lowest beam still hits a 1.5 m high car body 1 m away, which matters
+    next to a parked car. Mounted above the body centre (``params.center_offset`` ahead of the
+    rear axle). Shared by world_gen (SDF sensor) and lidar_mapper (extrinsics).
+    """
+
+    height: float = 1.9  # above the ground [m]
+    channels: int = 32
+    h_samples: int = 720  # 0.5 deg
+    v_min_deg: float = -30.0
+    v_max_deg: float = 10.0
+    range_min: float = 0.5
+    range_max: float = 30.0
+    rate: float = 10.0  # [Hz]
+    noise_std: float = 0.01  # [m]
+    topic: str = "/ego/lidar"  # gz publishes LaserScan here and PointCloudPacked on <topic>/points
+
+
+LIDAR = LidarSpec()
+
+
 def ackermann_commands(v: float, steer: float, wheelbase: float, g: GzVehicleGeometry = GZ_GEOMETRY
                        ) -> tuple[float, float, float, float]:
     """Bicycle-model command -> (steer_left, steer_right [rad], omega_rear_left, omega_rear_right [rad/s]).

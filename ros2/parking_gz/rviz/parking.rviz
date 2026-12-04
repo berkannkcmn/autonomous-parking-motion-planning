@@ -18,6 +18,50 @@ Visualization Manager:
         Z: 0
       Color: 80; 80; 80
       Alpha: 0.4
+    - Class: rviz_default_plugins/Map
+      Name: Lidar occupancy grid
+      Enabled: true
+      Alpha: 0.75
+      Color Scheme: map
+      Draw Behind: true
+      Topic:
+        Value: /mapping/grid
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Lidar 3D map (accumulated)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: AxisColor
+      Axis: Z
+      Use Fixed Frame: true
+      Autocompute Value Bounds: false
+      Min Value: 0
+      Max Value: 6
+      Topic:
+        Value: /mapping/cloud
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Lidar live scan
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 255; 255
+      Alpha: 0.8
+      Decay Time: 0
+      Topic:
+        Value: /mapping/scan
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
     - Class: rviz_default_plugins/MarkerArray
       Name: Scene
       Enabled: true
@@ -76,12 +120,16 @@ Visualization Manager:
   Value: true
   Views:
     Current:
-      Class: rviz_default_plugins/TopDownOrtho
+      Class: rviz_default_plugins/Orbit
       Name: Current View
-      Scale: 38
-      X: 16
-      Y: 5
-      Angle: 0
+      Distance: 38
+      Focal Point:
+        X: 16
+        Y: 4
+        Z: 0
+      Pitch: 1.0
+      Yaw: 4.71
+      Target Frame: map
 Window Geometry:
   Height: 720
   Width: 1100

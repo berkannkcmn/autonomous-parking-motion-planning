@@ -25,6 +25,29 @@ ros2 launch parking_gz park.launch.py scenario:=random
 `build_vehicles --download` ile Fuel modellerini indirip araç kütüphanesini kurar (`assets/vehicles/`,
 git'e girmez). Testler: `cd ros2/parking_gz && python3 -m pytest test -q`.
 
+## LiDAR ve biriken harita (`feature/gazebo-sensors`)
+
+Ego aracın tavanında 32 kanallı, 360° LiDAR var (`common.LidarSpec`: 1.9 m yükseklik, dikey −30°…+10°,
+720 yatay örnek, 30 m, 10 Hz, σ = 1 cm gürültü; −30° sayesinde 1 m yandaki 1.5 m'lik aracın gövdesi de
+görülür). `lidar_mapper` düğümü (`lidar:=true`, varsayılan) her taramayı:
+- aracın kendi gövdesine çarpan noktalardan ayıklar, odometri + montaj konumuyla haritaya taşır,
+- yüksekliğe göre ayırır: zemin (< 0.25 m), araç bandı (0.25–2 m, engel), yüksek (> 2 m: ağaç tepesi, bina),
+- **2D doluluk haritası** (log-odds, 0.1 m): engel noktaları "dolu"; ışınlar yalnızca ışının
+  ≤ 0.6 m yüksekte olduğu yerlerde "boş" işaretler (aracın üstünden geçen ışın onu "boş" yapmaz),
+- **3D harita**: bütün noktalar 0.15 m voksellerde birikir.
+
+RViz: canlı tarama, biriken 3D harita (yüksekliğe göre renkli), doluluk haritası. Her 5 s'de ve kapanışta
+`~/parking_gz_results/maps/<senaryo>_<zaman>/` altına `map.png` (doluluk + 3D üstten görünüş, gerçek
+engeller kırmızı), `map3d.ply` (MeshLab / CloudCompare) ve `metrics.json` (kapsama, kesinlik, hangi engel
+görüldü) yazılır. Gerçek engeller yalnızca bu değerlendirmede kullanılır.
+
+`parallel_hard` örneği: 4/4 araç algılandı, kesinlik 1.0, çalışma alanının %90'ı görüldü (park etmiş
+araçların arkasıyla bordür arası görünmez), tarama başına 10 ms. Performans: RTF 1.0; 1280×720 kamera
+103–107 fps (LiDAR'sız 110–118).
+
+Not: Planlayıcı şu an hâlâ `world_obstacles` (yer gerçeği) kullanır; LiDAR'dan engel çıkarıp planlayıcıya
+vermek ve boş park yeri tespiti sonraki adım.
+
 ## Çalıştırma
 
 ```bash

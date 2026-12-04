@@ -43,6 +43,7 @@ ARGS = {
     "isolate": ("true", "own GZ_PARTITION + ROS_DOMAIN_ID per launch (false: use the shell's)"),
     "give_up": ("0", "sim seconds without a path before reporting FAIL (0 = wait for the world to change)"),
     "obstacles": ("gazebo", "gazebo: read live from the world (move/add objects in the GUI) | yaml: scenario file"),
+    "lidar": ("true", "roof lidar + lidar_mapper (accumulated maps in RViz and ~/parking_gz_results/maps)"),
 }
 
 
@@ -74,7 +75,8 @@ def _setup(context):
         cfg["scenario"] = str(yaml_path)
     world = Path("/tmp/parking_gz") / f"{Path(cfg['scenario']).stem}.sdf"
     world.parent.mkdir(parents=True, exist_ok=True)
-    world.write_text(build_world(cfg["scenario"], cfg["repo"] or None), encoding="utf-8")
+    lidar = cfg["lidar"].lower() == "true"
+    world.write_text(build_world(cfg["scenario"], cfg["repo"] or None, lidar=lidar), encoding="utf-8")
 
     gz_cmd = ["gz", "sim", "-r", str(world)]
     if cfg["gui"].lower() != "true":
@@ -88,6 +90,7 @@ def _setup(context):
             "/ego/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry",
             *[f"/ego/{k}@std_msgs/msg/Float64]gz.msgs.Double"
               for k in ("steer_fl", "steer_fr", "wheel_rl", "wheel_rr")],
+            *(["/ego/lidar/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked"] if lidar else []),
         ],
         parameters=[{"use_sim_time": True}],
     )
@@ -110,6 +113,9 @@ def _setup(context):
         }],
     )
     actions += [gz, bridge, node, RegisterEventHandler(OnProcessExit(target_action=gz, on_exit=[Shutdown()]))]
+    if lidar:
+        actions.append(Node(package="parking_gz", executable="lidar_mapper", output="screen",
+                            parameters=[{"use_sim_time": True, "scenario": cfg["scenario"], "repo": cfg["repo"]}]))
     if cfg["rviz"].lower() == "true":
         rviz_cfg = Path(get_package_share_directory("parking_gz")) / "rviz" / "parking.rviz"
         actions.append(Node(package="rviz2", executable="rviz2", arguments=["-d", str(rviz_cfg)],

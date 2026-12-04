@@ -209,7 +209,29 @@ def polygon_obstacle(i: int, points: list[list[float]], height: float = 1.0) -> 
     </model>"""
 
 
-def ego_vehicle(start, params, g: GzVehicleGeometry = GZ_GEOMETRY, variant: str = EGO_VARIANT) -> str:
+def lidar_sensor(params, r: float) -> str:
+    """Roof lidar (see common.LidarSpec), in the chassis link frame (which sits at axle height r)."""
+    from parking_gz.common import LIDAR as S
+    return f"""
+        <sensor name="lidar" type="gpu_lidar">
+          <pose>{_f(params.center_offset, 0, S.height - r, 0, 0, 0)}</pose>
+          <topic>{S.topic}</topic><gz_frame_id>lidar_link</gz_frame_id>
+          <update_rate>{S.rate}</update_rate><always_on>true</always_on><visualize>false</visualize>
+          <lidar>
+            <scan>
+              <horizontal><samples>{S.h_samples}</samples><resolution>1</resolution>
+                <min_angle>{-math.pi:.6f}</min_angle><max_angle>{math.pi:.6f}</max_angle></horizontal>
+              <vertical><samples>{S.channels}</samples><resolution>1</resolution>
+                <min_angle>{math.radians(S.v_min_deg):.6f}</min_angle><max_angle>{math.radians(S.v_max_deg):.6f}</max_angle></vertical>
+            </scan>
+            <range><min>{S.range_min}</min><max>{S.range_max}</max><resolution>0.01</resolution></range>
+            <noise><type>gaussian</type><mean>0</mean><stddev>{S.noise_std}</stddev></noise>
+          </lidar>
+        </sensor>"""
+
+
+def ego_vehicle(start, params, g: GzVehicleGeometry = GZ_GEOMETRY, variant: str = EGO_VARIANT,
+                lidar: bool = False) -> str:
     """Prius-looking Ackermann car. Model frame = rear axle centre on the ground. Rear wheels
     are velocity-commanded, front steering joints position-commanded (topics /ego/*)."""
     cat, assets = _catalog()
@@ -276,6 +298,8 @@ def ego_vehicle(start, params, g: GzVehicleGeometry = GZ_GEOMETRY, variant: str 
         <inertial><pose>{_f(co, 0, 0.2, 0, 0, 0)}</pose><mass>{bm}</mass>{inertia_box(bm, length, width, 1.0)}</inertial>
         {_box_collision("body_col", (co, 0, z_bottom + 0.6, 0, 0, 0), (length, width, 1.2), mu=0.5)}
         {body}
+        {lidar_sensor(params, r) if lidar else ""}
+        {_box_visual("lidar_puck", (co, 0, 1.82 - r, 0, 0, 0), (0.16, 0.16, 0.12), (0.12, 0.12, 0.12)) if lidar else ""}
       </link>
       {wheel_link("rl", 0.0, half, False)}{wheel_link("rr", 0.0, -half, False)}
       {steer_link("fl", half)}{steer_link("fr", -half)}
@@ -698,7 +722,7 @@ def decor_traffic(cfg: dict, bounds, kind: str) -> str:
     return "".join(out)
 
 
-def build_world(scenario: str, repo: str | None = None) -> str:
+def build_world(scenario: str, repo: str | None = None, lidar: bool = False) -> str:
     add_repo_to_path(repo)
     from src.common.utils import SCENARIO_DIR
     from src.environment.parking_env import ParkingEnv
@@ -721,12 +745,15 @@ def build_world(scenario: str, repo: str | None = None) -> str:
     models.append(decor_traffic(cfg, env.bounds, env.scenario_type))
     from parking_gz.scene_dressing import skyline
     models.append(skyline(env.bounds, env.bounds[1] - 0.2 - 2.5 - 7.0, theme))
-    models.append(ego_vehicle(env.start, p))
+    models.append(ego_vehicle(env.start, p, lidar=lidar))
+    sensors = ('<plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">'
+               "<render_engine>ogre2</render_engine></plugin>") if lidar else ""
 
     return f"""<?xml version="1.0"?>
 <sdf version="1.10">
 <world name="parking">
   <physics name="1ms" type="ignored"><max_step_size>0.001</max_step_size><real_time_factor>1.0</real_time_factor></physics>
+  {sensors}
   <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
   <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
   <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
@@ -757,9 +784,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--scenario", default="parallel_hard")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--repo", default=None, help="planning repo root (default: $PARKING_REPO or ~/autonomous-...)")
+    ap.add_argument("--lidar", action="store_true", help="give the ego car the roof lidar")
     args, _ = ap.parse_known_args(argv)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(build_world(args.scenario, args.repo), encoding="utf-8")
+    args.out.write_text(build_world(args.scenario, args.repo, args.lidar), encoding="utf-8")
     print(f"[gen_world] wrote {args.out}")
     return 0
 
