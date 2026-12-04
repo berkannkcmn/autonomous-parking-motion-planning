@@ -67,7 +67,9 @@ ucuz olan seçilir: maliyet = yol uzunluğu + 3 m × vites değişimi (`parking_
 çarpışmalıysa veya yolu yoksa diğeri kullanılır; yeniden planlamada seçim baştan yapılır. Log'da
 `chose tail-in (tail-in: cost 13.4; nose-in: cost 14.4)` gibi yazılır. 2D'de 20'şer düzende: dik park
 15 geri / 5 düz, açılı park 20/20 düz (tek yönlü koridor, başlangıç hedeften önce). Planlama süresi
-ikiye katlanır (medyan ~0.6–0.75 s); bir seçenek zaman aşımına düşerse en kötü durum ~30 s.
+ikiye katlanır (medyan ~0.65–0.75 s). Her seçeneğe en fazla 5 s planlama süresi verilir
+(`OPTION_TIME_LIMIT`; zaman aşımı = "yol yok"), böylece en kötü durum ~10 s (önce ~30 s; ölçülen en
+kötü 5.6 s).
 Paralel park ve ekibin sabit senaryoları sabit hedefle çalışır. Zorlamak için: `goal_mode:=auto|fixed`.
 
 Launch'ta üretilen düzen 2D'de planlanabilir olana kadar yeniden üretilir; kullanılan `layout_seed`

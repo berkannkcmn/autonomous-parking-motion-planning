@@ -3,17 +3,20 @@
 A scenario's goal is one pose (rear axle). The other way into the same slot keeps the car's
 centre and flips the heading by 180 deg. With ``goal_mode: auto`` both are planned and the
 cheaper path wins: cost = path length + GEAR_PENALTY per gear change. If one goal collides or
-has no path, the other is used. Used by the Gazebo node and by the 2D baseline in random_eval,
-so both make the same choice.
+has no path, the other is used. Each option gets at most OPTION_TIME_LIMIT s of planning, so
+trying two options cannot make the car wait 2 x the planner's own limit (30 s). Used by the
+Gazebo node and by the 2D baseline in random_eval, so both make the same choice.
 """
 
 from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, is_dataclass, replace
 
 GEAR_PENALTY = 3.0  # [m] per gear change (a stop + direction change costs about as much as 3 m of driving)
+OPTION_TIME_LIMIT = 5.0  # [s] planning budget per option when both are tried (worst case ~2 x 5 s, not 2 x 30 s)
 
 
 def flipped_goal(goal: tuple[float, float, float], center_offset: float) -> tuple[float, float, float]:
@@ -34,21 +37,42 @@ class Option:
     reason: str = ""
 
 
-def plan_best(planner, start, goal, env, labels: tuple[str, str], auto: bool, smooth=None, M=None) -> tuple[Option | None, list[Option]]:
+@contextmanager
+def _time_limited(planner, limit: float | None):
+    """Cap ``planner.config.time_limit_s`` at ``limit`` (the repo's planners keep their
+    settings in a dataclass ``config``) and restore the original afterwards."""
+    cfg = getattr(planner, "config", None)
+    if limit is None or cfg is None or not is_dataclass(cfg) or not hasattr(cfg, "time_limit_s"):
+        yield
+        return
+    current = cfg.time_limit_s
+    planner.config = replace(cfg, time_limit_s=limit if current is None else min(current, limit))
+    try:
+        yield
+    finally:
+        planner.config = cfg
+
+
+def plan_best(planner, start, goal, env, labels: tuple[str, str], auto: bool, smooth=None, M=None,
+              option_time_limit: float | None = OPTION_TIME_LIMIT) -> tuple[Option | None, list[Option]]:
     """Plan to ``goal`` (labels[0]) and, if ``auto``, to the flipped goal (labels[1]).
+    With ``auto`` each option gets at most ``option_time_limit`` s (an option that times out
+    counts as "no path"); with one option the planner keeps its own limit.
     Returns (best option or None, all options)."""
     if M is None:
         from src.metrics import metrics as M  # noqa: N812
     candidates = [(labels[0], goal)]
     if auto:
         candidates.append((labels[1], flipped_goal(goal, env.params.center_offset)))
+    limit = option_time_limit if auto else None
     options = []
     for label, g in candidates:
         if env.is_collision(g):
             options.append(Option(label, g, None, 0.0, math.inf, "goal in collision"))
             continue
         t0 = time.perf_counter()
-        path = planner.plan(start, g, env)
+        with _time_limited(planner, limit):
+            path = planner.plan(start, g, env)
         if path is not None and smooth is not None:
             path = smooth(path, env)
         ms = (time.perf_counter() - t0) * 1000.0

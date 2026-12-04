@@ -42,6 +42,29 @@ def test_flipped_goal_keeps_centre():
     assert flipped_goal(f, co) == pytest.approx(g)
 
 
+def test_option_time_limit_applied_and_restored():
+    from dataclasses import dataclass
+
+    from parking_gz.goal_select import _time_limited
+
+    @dataclass(frozen=True)
+    class Cfg:
+        time_limit_s: float | None = 30.0
+
+    class P:
+        config = Cfg()
+
+    p = P()
+    with _time_limited(p, 5.0):
+        assert p.config.time_limit_s == 5.0
+    assert p.config.time_limit_s == 30.0
+    p.config = Cfg(time_limit_s=2.0)
+    with _time_limited(p, 5.0):
+        assert p.config.time_limit_s == 2.0  # never loosens a tighter limit
+    with _time_limited(p, None):
+        assert p.config.time_limit_s == 2.0
+
+
 def _catalog_or_skip():
     from parking_gz.vehicle_assets import load_catalog
     try:
