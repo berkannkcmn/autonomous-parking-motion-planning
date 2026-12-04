@@ -230,6 +230,32 @@ def lidar_sensor(params, r: float) -> str:
         </sensor>"""
 
 
+def lidar_mount(co: float, r: float) -> str:
+    """Roof rack + pedestal holding the lidar (visual only), like research cars / robotaxis:
+    two cross bars on feet on the roof (Prius roof 1.47-1.54 m under the mount), a plate on the
+    bars and a pedestal up to the sensor head (1.72-1.88 m). The measuring point LIDAR.height =
+    1.9 m stays just ABOVE the head: gpu_lidar renders visuals, a sensor inside its own housing
+    would be blind. Self hits on the rack are removed by lidar_mapper's ego box filter.
+    Heights are world heights; the chassis frame sits at z = r."""
+    dark, metal = (0.08, 0.08, 0.09), (0.35, 0.36, 0.38)
+    v = []
+    for k, (x, roof) in enumerate(((co - 0.40, 1.53), (co + 0.38, 1.48))):  # rear / front bar
+        v.append(_box_visual(f"rack_bar_{k}", (x, 0, 1.575 - r, 0, 0, 0), (0.06, 1.18, 0.04), metal))
+        for side in (-1, 1):  # feet down to the roof
+            h = 1.555 - roof
+            v.append(_box_visual(f"rack_foot_{k}_{side}", (x, side * 0.55, roof + h / 2 - r, 0, 0, 0),
+                                 (0.08, 0.06, h + 0.02), dark))
+    v.append(_box_visual("lidar_plate", (co, 0, 1.605 - r, 0, 0, 0), (0.86, 0.36, 0.02), dark))
+    v.append(f'<visual name="lidar_pedestal"><pose>{_f(co, 0, 1.6675 - r, 0, 0, 0)}</pose><geometry><cylinder>'
+             f"<radius>0.045</radius><length>0.105</length></cylinder></geometry>{_material(metal)}</visual>")
+    v.append(f'<visual name="lidar_head"><pose>{_f(co, 0, 1.80 - r, 0, 0, 0)}</pose><geometry><cylinder>'
+             f"<radius>0.085</radius><length>0.16</length></cylinder></geometry>{_material(dark)}</visual>")
+    v.append(f'<visual name="lidar_window"><pose>{_f(co, 0, 1.85 - r, 0, 0, 0)}</pose><geometry><cylinder>'
+             f"<radius>0.087</radius><length>0.04</length></cylinder></geometry>"
+             f"{_material((0.15, 0.2, 0.28), emissive=0.15)}</visual>")
+    return "".join(v)
+
+
 def ego_vehicle(start, params, g: GzVehicleGeometry = GZ_GEOMETRY, variant: str = EGO_VARIANT,
                 lidar: bool = False) -> str:
     """Prius-looking Ackermann car. Model frame = rear axle centre on the ground. Rear wheels
@@ -299,7 +325,7 @@ def ego_vehicle(start, params, g: GzVehicleGeometry = GZ_GEOMETRY, variant: str 
         {_box_collision("body_col", (co, 0, z_bottom + 0.6, 0, 0, 0), (length, width, 1.2), mu=0.5)}
         {body}
         {lidar_sensor(params, r) if lidar else ""}
-        {_box_visual("lidar_puck", (co, 0, 1.82 - r, 0, 0, 0), (0.16, 0.16, 0.12), (0.12, 0.12, 0.12)) if lidar else ""}
+        {lidar_mount(co, r) if lidar else ""}
       </link>
       {wheel_link("rl", 0.0, half, False)}{wheel_link("rr", 0.0, -half, False)}
       {steer_link("fl", half)}{steer_link("fr", -half)}
