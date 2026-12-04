@@ -1,0 +1,93 @@
+"""Unit tests for the pure-Python parts of parking_gz (no running Gazebo needed).
+
+    cd <repo>/ros2/parking_gz && python3 -m pytest test -q
+Tests that need the gz Python bindings or the built vehicle library are skipped without them.
+"""
+
+import math
+from pathlib import Path
+
+import pytest
+
+from parking_gz.common import GZ_GEOMETRY, ackermann_commands, add_repo_to_path
+from parking_gz.goal_select import flipped_goal
+
+
+def test_repo_found():
+    root = add_repo_to_path()
+    assert (root / "src" / "common" / "types.py").exists()
+
+
+def test_ackermann_straight_and_turn():
+    sl, sr, wl, wr = ackermann_commands(1.0, 0.0, 2.7)
+    assert sl == sr == 0.0 and wl == pytest.approx(wr) == pytest.approx(1.0 / GZ_GEOMETRY.wheel_radius)
+    sl, sr, wl, wr = ackermann_commands(1.0, math.radians(30), 2.7)
+    assert sl > math.radians(30) > sr > 0  # inner (left) wheel turns more
+    assert wl < wr  # inner rear wheel spins slower
+    # both front wheels point at the same turning centre
+    half = GZ_GEOMETRY.track / 2
+    r = 2.7 / math.tan(math.radians(30))
+    assert math.tan(sl) == pytest.approx(2.7 / (r - half))
+    assert math.tan(sr) == pytest.approx(2.7 / (r + half))
+
+
+def test_flipped_goal_keeps_centre():
+    co = 1.35
+    g = (10.0, 2.0, math.radians(90))
+    f = flipped_goal(g, co)
+    centre = (g[0] + co * math.cos(g[2]), g[1] + co * math.sin(g[2]))
+    centre_f = (f[0] + co * math.cos(f[2]), f[1] + co * math.sin(f[2]))
+    assert centre_f == pytest.approx(centre)
+    assert math.cos(f[2] - g[2]) == pytest.approx(-1.0)
+    assert flipped_goal(f, co) == pytest.approx(g)
+
+
+def _catalog_or_skip():
+    from parking_gz.vehicle_assets import load_catalog
+    try:
+        return load_catalog()
+    except FileNotFoundError:
+        pytest.skip("vehicle library not built (ros2 run parking_gz build_vehicles --download)")
+
+
+@pytest.mark.parametrize("kind", ["parallel", "perpendicular", "angled"])
+def test_random_scenario_schema(kind, tmp_path):
+    _catalog_or_skip()
+    from parking_gz.random_scenario import generate
+    add_repo_to_path()
+    from src.environment.parking_env import ParkingEnv
+
+    out = tmp_path / f"{kind}.yaml"
+    cfg = generate(kind, 5, out, require_feasible=False, log=lambda *_: None)
+    env = ParkingEnv.from_yaml(out)
+    assert cfg["type"] == kind and env.scenario_type == kind
+    assert not env.is_collision(env.start)
+    assert not env.is_collision(env.goal)
+    assert all("model" in o for o in cfg["obstacles"] if o.get("type", "car") == "car")
+    if kind != "parallel":
+        assert cfg["goal_mode"] == "auto"
+
+
+def test_world_obstacles_match_yaml(tmp_path):
+    """Collision shapes parsed from a generated world == the YAML rectangles (no Gazebo run)."""
+    pytest.importorskip("gz.transport13")
+    _catalog_or_skip()
+    from parking_gz.world_gen import build_world
+    from parking_gz.world_obstacles import Tf, project, shapes_from_sdf
+    add_repo_to_path()
+    from src.environment.parking_env import ParkingEnv
+
+    world = tmp_path / "w.sdf"
+    world.write_text(build_world("parallel_hard"))
+    shapes = shapes_from_sdf(world)
+    env = ParkingEnv.from_scenario("parallel_hard")
+    import re
+    text = world.read_text()
+    for i, rect in enumerate(env.obstacles):
+        x, y, z, r, p, yaw = map(float, re.search(rf'<model name="parked_car_{i}"><static>true</static><pose>([^<]+)</pose>',
+                                                   text).group(1).split())
+        from parking_gz.world_obstacles import _rot_rpy
+        import numpy as np
+        tf = Tf(_rot_rpy(r, p, yaw), np.array([x, y, z]))
+        poly = project(shapes[f"parked_car_{i}"][0], tf, (0.05, 2.0))
+        assert poly.symmetric_difference(rect).area < 1e-3

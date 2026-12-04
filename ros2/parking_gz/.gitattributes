@@ -1,0 +1,3 @@
+# scripts and Python run inside Ubuntu/WSL even when the repo is cloned on Windows
+*.sh text eol=lf
+*.py text eol=lf

@@ -1,0 +1,88 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+      Splitter Ratio: 0.5
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 1
+      Plane Cell Count: 40
+      Offset:
+        X: 16
+        Y: 5
+        Z: 0
+      Color: 80; 80; 80
+      Alpha: 0.4
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Scene
+      Enabled: true
+      Topic:
+        Value: /parking/scene
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/Path
+      Name: Planned path
+      Enabled: true
+      Color: 0; 220; 120
+      Line Style: Billboards
+      Line Width: 0.05
+      Alpha: 0.9
+      Topic:
+        Value: /parking/planned_path
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/Path
+      Name: Driven path
+      Enabled: true
+      Color: 255; 255; 255
+      Line Style: Lines
+      Alpha: 1
+      Topic:
+        Value: /parking/driven_path
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 5
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Ego footprint
+      Enabled: true
+      Topic:
+        Value: /parking/ego
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 5
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Marker Scale: 1.5
+      Show Names: false
+  Global Options:
+    Background Color: 30; 32; 36
+    Fixed Frame: map
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Measure
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 38
+      X: 16
+      Y: 5
+      Angle: 0
+Window Geometry:
+  Height: 720
+  Width: 1100
+  Hide Left Dock: false

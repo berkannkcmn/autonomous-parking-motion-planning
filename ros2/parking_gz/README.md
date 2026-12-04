@@ -1,0 +1,173 @@
+# parking_gz — Gazebo Harmonic / ROS 2 Jazzy ön yüzü
+
+`autonomous-parking-motion-planning` reposundaki planlayıcıları ve Pure Pursuit kontrolcüsünü
+Gazebo'da fizik motoruyla sürülen bir Ackermann araç üzerinde çalıştırır. Repodaki 2D kod
+**değiştirilmez**, kütüphane olarak kullanılır (repo yolu: `$PARKING_REPO`, yoksa bu paketin içinde
+durduğu repo, yoksa `~/autonomous-parking-motion-planning`).
+
+> **Durum:** `feature/gazebo-sim` branch'inde, ana deneylerden bağımsız bir ek. `CLAUDE.md`'deki
+> "ROS / Gazebo yok" kararı nedeniyle `main`'e birleştirilmesi ekip kararına bağlıdır. Repodaki
+> `pytest` bu klasörü toplamaz (`testpaths = tests`); bu paketin testleri `ros2/parking_gz/test/`.
+
+## Kurulum (Ubuntu 24.04 veya Windows'ta WSL2)
+
+```bash
+# WSL (Windows PowerShell):  wsl --install -d Ubuntu-24.04   → sonra Ubuntu terminalinde:
+git clone -b feature/gazebo-sim https://github.com/berkannkcmn/autonomous-parking-motion-planning.git
+cd autonomous-parking-motion-planning
+sudo bash ros2/parking_gz/setup_ubuntu.sh      # ROS 2 Jazzy + Gazebo + paket + Fuel modelleri (~4 GB, 10–20 dk)
+# yeni bir terminal:
+ros2 launch parking_gz park.launch.py scenario:=random
+```
+
+`setup_ubuntu.sh`: ROS 2 Jazzy ve Gazebo Harmonic'i kurar, WSL'de OpenGL'i ekran kartına yönlendirir
+(`/etc/profile.d/wsl-gpu.sh`), paketi `~/ros2_ws/src`'ye bağlayıp derler ve
+`build_vehicles --download` ile Fuel modellerini indirip araç kütüphanesini kurar (`assets/vehicles/`,
+git'e girmez). Testler: `cd ros2/parking_gz && python3 -m pytest test -q`.
+
+## Çalıştırma
+
+```bash
+wsl -d Ubuntu-24.04            # Windows Terminal'den
+ros2 launch parking_gz park.launch.py                                   # parallel_hard, hybrid_astar_c2f
+ros2 launch parking_gz park.launch.py scenario:=perpendicular_hard
+ros2 launch parking_gz park.launch.py scenario:=parallel_medium planner:=rrt_star seed:=3
+ros2 launch parking_gz park.launch.py gui:=false rviz:=false            # görüntüsüz, sonuç logda
+```
+
+Argümanlar: `scenario`, `planner` (hybrid_astar | hybrid_astar_c2f | rrt_star | reeds_shepp),
+`seed`, `smooth` (true/false), `gui`, `rviz`, `repo`.
+
+Koşu sonunda log'da tek satırlık sonuç yazılır:
+`RESULT SUCCESS | pos err … | yaw err … | collision … | min clearance … | RMS tracking … | gear changes …`
+Başarı ölçütü `run_experiments.py` ile aynıdır: gerçek ayak iziyle çarpışma yok, son poz 0.1 m / 3°.
+
+## Rastgele ortamlar
+
+```bash
+ros2 launch parking_gz park.launch.py scenario:=random                  # her açılışta yeni düzen + başlangıç
+ros2 launch parking_gz park.launch.py scenario:=random_parallel
+ros2 launch parking_gz park.launch.py scenario:=random_perpendicular layout_seed:=42   # tekrar üretilebilir
+ros2 run parking_gz random_eval --n 20 --kind mixed                     # toplu: Gazebo vs 2D, CSV + özet
+```
+
+`parking_gz/random_scenario.py` repo'nun YAML şemasında senaryo üretir (2D simülatörde de çalışır):
+- **Paralel:** yol genişliği 7–9.5 m, boşluk oranı 1.3–1.8, bordür boyunca rastgele boy/en/aralık/açıda
+  araçlar (ara sıra eksik araç, bordürde direk), başlangıç boşluğun önünde ya da arkasında, ±15°.
+- **Dik:** park yeri oranı 1.28–1.6, koridor 5–7 m, 8–12 park yeri, %55–90 doluluk, bazen karşı sıra;
+  başlangıç koridorun herhangi bir yerinde, iki yönden.
+- **Açılı (diyagonal):** tek yönlü koridor (+x), park yerleri koridora 45–65°, ileri girilir (burun
+  içeride); park yeri oranı 1.3–1.6, koridor 4–5.5 m, bazen ters açılı karşı sıra; başlangıç koridorda,
+  hedeften önce, trafik yönünde. `scenario:=random_angled`. Planlayıcı keyfi hedef yönüyle çalıştığı
+  için repo değişmedi; 2D'de 20/20, Gazebo'da 6/6 başarılı (ilk test).
+
+**Düz mü geri mi giriş (`goal_mode`):** dik ve açılı rastgele senaryolarda (`goal_mode: auto`) aynı park
+yeri için iki hedef planlanır — senaryonun hedefi ve 180° çevrilmişi (gövde merkezi aynı) — ve daha
+ucuz olan seçilir: maliyet = yol uzunluğu + 3 m × vites değişimi (`parking_gz/goal_select.py`). Bir hedef
+çarpışmalıysa veya yolu yoksa diğeri kullanılır; yeniden planlamada seçim baştan yapılır. Log'da
+`chose tail-in (tail-in: cost 13.4; nose-in: cost 14.4)` gibi yazılır. 2D'de 20'şer düzende: dik park
+15 geri / 5 düz, açılı park 20/20 düz (tek yönlü koridor, başlangıç hedeften önce). Planlama süresi
+ikiye katlanır (medyan ~0.6–0.75 s); bir seçenek zaman aşımına düşerse en kötü durum ~30 s.
+Paralel park ve ekibin sabit senaryoları sabit hedefle çalışır. Zorlamak için: `goal_mode:=auto|fixed`.
+
+Launch'ta üretilen düzen 2D'de planlanabilir olana kadar yeniden üretilir; kullanılan `layout_seed`
+log'a yazılır. `random_eval` ise filtrelemez (planlayıcı başarısızlıkları da sayılır) ve her düzeni hem
+Gazebo'da hem 2D boru hattında (`simulation/run_demo.py` `track`) koşturur;
+çıktı `~/parking_gz_results/random_eval_<zaman>/` (`results.csv`, senaryolar, loglar).
+
+## Araç kütüphanesi ve temalar
+
+`ros2 run parking_gz build_vehicles` Fuel önbelleğindeki araçları `assets/vehicles/` altına onarılmış
+olarak kopyalar (bozuk doku referansları düzeltilir, dokulara benzersiz ad verilir — Gazebo dokuları
+dosya adına göre önbelleğe alır), gri gövde dokularını boyayarak renk çeşitleri üretir ve
+`catalog.json` yazar: her çeşit için gerçek boy / gövde genişliği (aynasız) / yükseklik ve modeli
++x'e bakar, merkezde ve tekerlekleri z = 0'da duracak şekilde yerleştiren dönüşüm.
+
+- 28 çeşit: Prius (6 renk), Hatchback (6), SUV (5), Pickup (4), Ambulance, kamyonetler (4), Bus, Fire truck.
+- **Kırmızı yalnızca ego araca ayrılmıştır** (`prius_red`); park etmiş araçlarda kırmızı yoktur.
+- Rastgele senaryolarda araçlar **gerçek boyutlarıyla** yerleşir (`model:` anahtarı, YAML boy/en =
+  katalog); planlayıcı da o boyutu görür. Ekibin sabit senaryolarında araç görseli senaryodaki
+  4.5 × 1.8 m dikdörtgene sığdırılır (deney aynen kalır).
+- Çalışma alanı dışında süs trafiği: sokakta karşı bordürde, otoparkta uçlarda park etmiş araçlar.
+
+Rastgele senaryolar adlarından tekrarlanabilir bir **tema** ve **günün saati** alır:
+`town` (sıva binalar), `city` (karışık / cam binalar), `brick` (tuğla + çit), `park` (çit, bina yok);
+ışık `noon | morning | afternoon | golden | overcast`. Bina cepheleri kodla çizilir
+(`assets/textures/facades/`, lisans sorunu yok). Sabit senaryolar eski görünümü korur.
+
+### Sahne süsleme (`parking_gz/scene_dressing.py`)
+
+Bütün sahnelerde (sabit senaryolar dahil), yalnızca görsel ve çalışma alanı dışında:
+- **Sokak eşyası:** bank + çöp kutusu, yangın musluğu, hız levhası, koni/varil köşesi; kodla yapılmış
+  otobüs durağı (cam, "DURAK" tabelası) ve trafik ışıkları; otoparkta "P" levhaları.
+- **Yol işaretleri:** yaya geçitleri + durma çizgileri, şerit okları; otopark koridorunda yön okları.
+- **Yayalar:** kaldırımlarda 3–7 kişi (Standing / Walking person, Casual female).
+- **Zemin:** kodla çizilmiş kaldırım taşı dokusu (tema rengi), asfaltta leke ve yama çeşitleri.
+- **Binalar:** ikinci, daha yüksek bina sırası; ön sırada dükkân tenteleri ve tabelaları (MARKET, FIRIN, ECZANE…).
+- **Ufuk:** sahnenin çevresinde halka şeklinde uzak bina blokları ve tepeler.
+
+Prosedürel modellerde `<collision>` yok, Fuel `<include>`'ları WorldObstacles atlar → planlama ve deney
+sonuçları değişmez (`parallel_hard` sonucu birebir aynı). Performans: RTF ≈ 1.0, 1280×720 kamera
+≈ 110–119 fps (süslemeden önce ≈ 114–116 fps); ölçüm: `t_rtf.sh` mantığı (stats topic + kamera fps).
+
+## Engeller dünyadan (Seviye 1, varsayılan `obstacles:=gazebo`)
+
+Planlayıcı engelleri YAML'dan değil, çalışan Gazebo dünyasından alır (`parking_gz/world_obstacles.py`):
+dünya dosyasındaki modellerin `<collision>` şekilleri + çalışırken eklenen kutu/silindir/küre, canlı
+pozlarla, araç gövdesi yükseklik bandına (0.05–2.0 m) göre zemine izdüşümü alınarak. YAML yalnızca
+görevi verir (çalışma alanı, hedef, park yeri, güvenlik payı).
+
+Gazebo arayüzünde:
+- **Taşı (T) aracı** ile park etmiş bir aracı sürükle → kalan yol kapanırsa araç durur ve bulunduğu
+  yerden yeniden planlar.
+- **Şekiller** araç çubuğundan yola kutu bırak → aynı şekilde yeniden planlama.
+- Hedef park yerini bir nesneyle doldur → araç bekler; nesneyi kaldırınca devam eder (2 s'de bir dener).
+
+Notlar: Eşdeğerlik testi, değişmemiş dünyada Gazebo'dan okunan engellerin YAML ile aynı olduğunu
+doğrular (simetrik fark ≈ 0). Bu bir "yer gerçeği" algısıdır: araç görmediği yerleri de bilir.
+gz-transport Python tarafında abonelik ve servis isteği aynı süreçte karıştırılmaz (istekler zaman
+aşımına düşüyor / süreç kilitlenebiliyor); sahne bir kez istenir, sonrası yalnızca topic'lerden gelir.
+
+## Yapı
+
+| Dosya | Görev |
+|---|---|
+| `parking_gz/world_gen.py` | Senaryo YAML → SDF dünya (park etmiş araçlar, park yeri çizgisi, bordürler, ego araç). `ros2 run parking_gz gen_world --scenario X --out f.sdf` |
+| `parking_gz/parking_node.py` | Planla → `/ego/odom`'dan arka aks pozu → Pure Pursuit (dt = 0.1 s, sim zamanı) → Ackermann komutları; RViz işaretçileri ve sonuç metrikleri |
+| `parking_gz/common.py` | Repo yolu, Gazebo'ya özgü araç ölçüleri (iz genişliği, tekerlek yarıçapı), bisiklet → Ackermann dönüşümü |
+| `launch/park.launch.py` | Gazebo + ros_gz_bridge + düğüm + RViz2 |
+
+Koordinatlar senaryo ile birebir aynıdır; ego modelin çerçevesi arka aks merkezidir (repo'daki `State`).
+Araç ölçüleri ve direksiyon sınırları yalnızca repo'daki `VehicleParams`'tan okunur.
+
+## Görünüm ve fizik
+
+Sahne gerçekçi görünür ama deney açısından önemli her şey senaryodan gelir:
+
+- **Ego araç:** Toyota Prius Hybrid görseli. Gövde boyuna yönde 2.70/2.86 oranında küçültülür ki
+  çamurluklar repo'nun aks mesafesine (L = 2.7 m) otursun; görsel gövde 4.36 m, fiziksel/çarpışma
+  kutusu ise repo'daki 4.5 × 1.8 m ayak izidir.
+- **Park etmiş araçlar:** SUV, Prius, Pickup görselleri; senaryodaki araç dikdörtgenine sığacak şekilde
+  ölçeklenir. Çarpışma geometrisi senaryodaki dikdörtgendir.
+- **Ortam:** paralel senaryolar iki şeritli sokak (bordür + kaldırım, orta çizgi, park yeri çizgileri),
+  dik senaryolar arka duvarlı otopark (sıra boyunca park çizgileri). Lamba, ağaç, dur levhası.
+  Çarpışan tek çevre öğesi y_min'deki bordür/duvar; diğer çalışma alanı sınırları boya çizgisidir.
+
+### Kaynaklar (Gazebo Fuel, Open Robotics)
+
+CC0 1.0: Prius Hybrid, Hatchback (+red, blue), SUV, Pickup, Ambulance, TruckDelivery, Bus, Fire truck,
+Lamp Post, Oak tree, Pine Tree, Stop Sign; zemin dokuları Asphalt Plane ve Grass Plane'den.
+**CC BY 4.0 (atıf gerekli):** TruckBox — "TruckBox" by Open Robotics,
+https://fuel.gazebosim.org/1.0/OpenRobotics/models/TruckBox.
+Kullanılmayanlar: House 1–3 ve Gas Station (ogre2'de siyah görünüyor), Fire hydrant (dokusu eksik).
+Fuel modelleri ilk çalıştırmada `~/.gz/fuel` altına iner; araçlar `build_vehicles` ile kopyalanır.
+
+`gz sdf -k` Fuel `<include>`'larını çözemez ve hata gibi raporlar; `gz sim` bunları sorunsuz yükler.
+
+Topic'ler: `/ego/odom`, `/ego/steer_fl|fr` (rad), `/ego/wheel_rl|rr` (rad/s), `/parking/planned_path`,
+`/parking/driven_path`, `/parking/scene`, `/parking/ego`.
+
+## Ortam notları (WSL)
+
+- OpenGL'in NVIDIA üzerinden çalışması için `/etc/profile.d/wsl-gpu.sh` (`GALLIUM_DRIVER=d3d12`).
+- Üniversite ağında WSL içinden DNS engelli; Cloudflare WARP açıkken çalışır.
