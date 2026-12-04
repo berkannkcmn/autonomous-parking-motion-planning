@@ -42,6 +42,25 @@ def test_flipped_goal_keeps_centre():
     assert flipped_goal(f, co) == pytest.approx(g)
 
 
+def test_grid_to_polygons_policies():
+    import numpy as np
+
+    from parking_gz.lidar_obstacles import grid_to_polygons
+
+    data = np.full((100, 100), -1, np.int8)  # 10 x 10 m, all unknown, origin (0, 0)
+    data[:, 40:60] = 0  # a free corridor x in [4, 6]
+    data[50:60, 20:30] = 100  # an occupied 1 x 1 m block at x [2, 3], y [5, 6]
+    bounds = (0.0, 0.0, 10.0, 10.0)
+    free = grid_to_polygons(data, (0.0, 0.0), 0.1, bounds, "free")
+    assert len(free) == 1 and free[0].area == pytest.approx(1.0)
+    blocked = grid_to_polygons(data, (0.0, 0.0), 0.1, bounds, "obstacle")
+    area = sum(p.area for p in blocked)
+    assert area == pytest.approx(80.0, abs=0.5)  # everything but the 2 m wide corridor
+    # car standing at (8, 8) facing +x: its near ring is not blocked
+    near = grid_to_polygons(data, (0.0, 0.0), 0.1, bounds, "obstacle", ego=(8.0, 8.0, 0.0))
+    assert sum(p.area for p in near) < area - 10.0
+
+
 def test_option_time_limit_applied_and_restored():
     from dataclasses import dataclass
 

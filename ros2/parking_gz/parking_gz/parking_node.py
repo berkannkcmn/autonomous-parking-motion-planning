@@ -10,6 +10,10 @@ Obstacles (parameter ``obstacle_source``):
       path becomes blocked the car stops and re-plans from where it stands. If no path exists
       it waits until the world changes again.
     * ``yaml``: the scenario file's obstacles (static), as in the 2D simulator.
+    * ``lidar``: what the car has SEEN -- the lidar_mapper occupancy grid (``LidarGridObstacles``);
+      unknown space is free or blocked per ``unknown_policy``. The map grows while driving and
+      the car re-plans when the remaining path runs into newly seen obstacles. Collisions and
+      the result are still judged against the real world (WorldObstacles), never the map.
 The task (workspace bounds, goal, slot, safety margin) always comes from the scenario file.
 
 Collisions are checked with the repo's real footprint (``env.is_collision(state, margin=0)``),
@@ -57,6 +61,7 @@ def _color(r: float, g: float, b: float, a: float = 1.0) -> ColorRGBA:
 class ParkingNode(Node):
     WORLD_CHECK_PERIOD = 0.5  # [s] how often the obstacle set is compared (wall time, polling thread)
     RETRY_PERIOD = 2.0  # [s] re-plan attempts while no path exists
+    ESTOP_LOOKAHEAD = 1.2  # [m] of planned path checked against the live lidar scan (lidar mode)
     MAX_TIME = 600.0  # [s] give up (sim time)
 
     def __init__(self) -> None:
@@ -64,7 +69,7 @@ class ParkingNode(Node):
         for name, default in (("scenario", "parallel_hard"), ("planner", "hybrid_astar_c2f"), ("seed", 0),
                               ("smooth", True), ("dt", 0.1), ("repo", ""), ("obstacle_source", "gazebo"),
                               ("world_file", ""), ("world_name", "parking"), ("give_up", 0.0),
-                              ("start_delay", 0.0), ("goal_mode", "yaml")):
+                              ("start_delay", 0.0), ("goal_mode", "yaml"), ("unknown_policy", "free")):
             self.declare_parameter(name, default)
         gp = self.get_parameter
 
@@ -107,19 +112,38 @@ class ParkingNode(Node):
 
         self.source = gp("obstacle_source").value
         self.world = None
-        if self.source == "gazebo":
+        self.lidar = None
+        self.truth_env = None  # lidar mode: the real world, for collisions and the result only
+        self._pending_truth = None
+        if self.source in ("gazebo", "lidar"):
             from parking_gz.world_obstacles import WorldObstacles
             world_file = gp("world_file").value
             if not world_file:
-                raise ValueError("obstacle_source=gazebo needs the world_file parameter")
+                raise ValueError(f"obstacle_source={self.source} needs the world_file parameter")
             self.world = WorldObstacles(gp("world_name").value, world_file, self.task.bounds)
             self.env = None  # built from the first world snapshot, never from the YAML obstacles
-            self._pending = None  # (env, obstacle names) prepared by the polling thread
+            self._pending = None  # (env, description) prepared by a worker thread
             self._pending_lock = threading.Lock()
             self._n_world_versions = 0
-            self.world.start(self._on_world_change, period=self.WORLD_CHECK_PERIOD)
+            if self.source == "gazebo":
+                self.world.start(self._on_world_change, period=self.WORLD_CHECK_PERIOD)
+            else:
+                from parking_gz.lidar_obstacles import LidarGridObstacles
+                from nav_msgs.msg import OccupancyGrid
+                self.unknown_policy = gp("unknown_policy").value
+                self.world.start(self._on_truth_change, period=self.WORLD_CHECK_PERIOD)
+                self.lidar = LidarGridObstacles(self.task.bounds, self.unknown_policy, lambda: self.state,
+                                                self.task.params.center_offset, period=0.1)
+                self.create_subscription(OccupancyGrid, "/mapping/grid", self.lidar.on_grid,
+                                         QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+                self.lidar.start(self._on_lidar_change)
+                # reactive safety layer on the LIVE scan (no map latency), see _imminent_obstacle
+                from sensor_msgs.msg import PointCloud2
+                self.scan_xy = None
+                self.create_subscription(PointCloud2, "/mapping/scan", self._on_scan, 5)
+                self.estops = 0
         elif self.source != "yaml":
-            raise ValueError(f"unknown obstacle_source '{self.source}' (gazebo | yaml)")
+            raise ValueError(f"unknown obstacle_source '{self.source}' (gazebo | yaml | lidar)")
 
         # ---- ROS I/O
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -161,6 +185,35 @@ class ParkingNode(Node):
         tf.transform.rotation = p.orientation
         self.tf.sendTransform(tf)
 
+    def _on_scan(self, msg) -> None:
+        """Live lidar scan in the map frame (lidar_mapper): keep the car-height points."""
+        import numpy as np
+        pts = np.frombuffer(msg.data, dtype=np.float32).reshape(-1, 4)
+        self.scan_xy = pts[pts[:, 3] == 1.0][:, :2].copy()  # class 1 = obstacle band
+
+    def _imminent_obstacle(self, state) -> bool:
+        """Safety layer: is a live car-height lidar point on the next ESTOP_LOOKAHEAD m of the
+        planned path? Independent of the map (which lags by a few hundred ms); only the path
+        ahead is checked, so known obstacles beside a collision-free path never trigger it."""
+        import numpy as np
+        import shapely
+        if self.scan_xy is None or len(self.scan_xy) == 0 or self.ref is None:
+            return False
+        pts = self.scan_xy
+        pts = pts[np.hypot(pts[:, 0] - state[0], pts[:, 1] - state[1]) < 8.0]
+        if len(pts) == 0:
+            return False
+        ahead, s, i = [], 0.0, self.ref_idx
+        while i + 1 < len(self.ref) and s < self.ESTOP_LOOKAHEAD:
+            s += math.hypot(self.ref[i + 1][0] - self.ref[i][0], self.ref[i + 1][1] - self.ref[i][1])
+            i += 1
+            if i % 2 == 0:
+                ahead.append(self.ref[i])
+        if not ahead:
+            return False
+        zone = shapely.union_all([self.vehicle_polygon(p[:3], self.params, 0.05) for p in ahead])
+        return bool(shapely.contains_xy(zone, pts[:, 0], pts[:, 1]).any())
+
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
@@ -185,7 +238,8 @@ class ParkingNode(Node):
                 self.t_first_odom = now
                 if self.start_delay > 0:
                     self.get_logger().info(f"waiting {self.start_delay:.0f} s before starting (start_delay)")
-            if self.env is None or now - self.t_first_odom < self.start_delay:
+            if (self.env is None or (self.source == "lidar" and self.truth_env is None)
+                    or now - self.t_first_odom < self.start_delay):
                 self._send(0.0, 0.0)
                 return
             self._publish_scene()
@@ -212,6 +266,15 @@ class ParkingNode(Node):
             return
 
         # ---- driving
+        if self.lidar is not None and self._imminent_obstacle(state):
+            self.estops += 1
+            self.get_logger().warn("EMERGENCY STOP: live lidar points on the next "
+                                   f"{self.ESTOP_LOOKAHEAD} m of the path -> wait for the map, then re-plan")
+            self._send(0.0, self.last_cmd[1])
+            self.controller.reset()
+            self.mode = "waiting_path"
+            self.t_retry = now  # re-plan on the next map update (or after RETRY_PERIOD)
+            return
         if changed and self._remaining_blocked(state):
             self.get_logger().warn("path blocked by a changed obstacle -> stop and re-plan")
             self._send(0.0, self.last_cmd[1])
@@ -227,7 +290,7 @@ class ParkingNode(Node):
         self._append_driven(state)
         self._advance_ref_idx(state)
 
-        if self.env.is_collision(state, margin=0.0):
+        if self._eval_env().is_collision(state, margin=0.0):
             self.collided = True
             self.get_logger().warn(f"COLLISION at x={state[0]:.2f} y={state[1]:.2f}")
             self._finish(now)
@@ -243,30 +306,56 @@ class ParkingNode(Node):
         p = Path(scenario) if scenario.endswith((".yaml", ".yml")) else SCENARIO_DIR / f"{scenario}.yaml"
         return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
 
-    def _on_world_change(self, obstacles) -> None:
-        """Polling thread: build the new planning environment off the control loop."""
+    def _make_env(self, polygons):
         t = self.task
         env = self.ParkingEnv(
-            bounds=t.bounds, obstacles=[poly for _, poly in obstacles], start=t.start, goal=self.goal,
+            bounds=t.bounds, obstacles=list(polygons), start=t.start, goal=self.goal,
             spot=t.spot, name=t.name, scenario_type=t.scenario_type, difficulty=t.difficulty,
             safety_margin=t.safety_margin, params=t.params)
         env.is_collision(t.goal)  # builds the clearance grid now (~0.1 s), not in the next tick
+        return env
+
+    def _on_world_change(self, obstacles) -> None:
+        """Polling thread: build the new planning environment off the control loop."""
+        env = self._make_env(poly for _, poly in obstacles)
         with self._pending_lock:
-            self._pending = (env, [name for name, _ in obstacles])
+            self._pending = (env, ", ".join(name for name, _ in obstacles))
+
+    def _on_truth_change(self, obstacles) -> None:
+        """Lidar mode: the real world, used only to judge collisions and the result."""
+        env = self._make_env(poly for _, poly in obstacles)
+        with self._pending_lock:
+            self._pending_truth = env
+
+    def _on_lidar_change(self, polygons) -> None:
+        """Lidar mode: planning environment from the occupancy grid."""
+        env = self._make_env(polygons)
+        area = sum(p.area for p in polygons)
+        with self._pending_lock:
+            self._pending = (env, f"lidar map: {len(polygons)} blocked regions, {area:.0f} m2 "
+                                  f"(unknown = {self.unknown_policy})")
+
+    def _eval_env(self):
+        """The environment collisions / results are judged in (the real world)."""
+        return self.truth_env if self.source == "lidar" else self.env
 
     def _update_world(self, now: float) -> bool:
-        """Swap in an environment prepared by the polling thread. Returns True if the world
-        changed after the first snapshot."""
+        """Swap in an environment prepared by a worker thread. Returns True if the planning
+        world changed after the first snapshot."""
         if self.world is None:
             return False
         with self._pending_lock:
             pending, self._pending = self._pending, None
+            truth, self._pending_truth = self._pending_truth, None
+        if truth is not None:
+            self.truth_env = truth
         if pending is None:
             return False
-        self.env, names = pending
+        self.env, desc = pending
         self._n_world_versions += 1
         first = self._n_world_versions == 1
-        self.get_logger().info(("world obstacles: " if first else "world changed -> obstacles: ") + ", ".join(names))
+        if self.source != "lidar" or first or self._n_world_versions % 10 == 0:
+            self.get_logger().info(("world obstacles: " if first else "world changed -> obstacles: ") + desc)
         self._publish_scene()
         return not first
 
@@ -335,8 +424,9 @@ class ParkingNode(Node):
     def _finish(self, now: float) -> None:
         self.mode = "done"
         self._send(0.0, self.last_cmd[1])
-        M, env, final = self.M, self.env, self.state
-        pos_err, yaw_err = M.final_errors(final, env.goal)
+        M, final = self.M, self.state
+        env = self._eval_env() or self.env  # the real world (lidar mode: not the car's map)
+        pos_err, yaw_err = M.final_errors(final, self.goal)
         ok = (not self.collided) and (not self.fail_reason) and pos_err <= 0.1 and yaw_err <= 3.0
         rms = M.rms_tracking_error([d[:3] for d in self.driven], self.ref) if self.ref and self.driven else math.nan
         if not ok and not self.fail_reason:
@@ -349,7 +439,8 @@ class ParkingNode(Node):
             + f" | collision {self.collided} | min clearance {M.min_clearance_along(self.driven, env):.2f} m"
             + f" | RMS tracking {rms:.3f} m (last plan) | gear changes {M.gear_changes(self.driven)}"
             + f" | time {now - (self.t_start or now):.1f} s (sim) | replans {n_re}, planning {plan_ms:.0f} ms total"
-            + f" | obstacles: {self.source}")
+            + f" | obstacles: {self.source}"
+            + (f" (unknown = {self.unknown_policy}, emergency stops {self.estops})" if self.source == "lidar" else ""))
 
     # ================================================================== visualisation
     def _path_msg(self, path) -> PathMsg:
@@ -403,9 +494,10 @@ class ParkingNode(Node):
         self.pub_scene.publish(arr)
 
     def _publish_ego(self, state) -> None:
-        if self.env is None:
+        judge = self._eval_env()
+        if self.env is None or judge is None:
             return
-        crash = self.env.is_collision(state, margin=0.0)
+        crash = judge.is_collision(state, margin=0.0)
         col = _color(1.0, 0.1, 0.1) if crash else (
             _color(1.0, 0.55, 0.0) if self.last_cmd[0] < 0 else _color(0.1, 0.5, 1.0))
         arr = MarkerArray()
@@ -419,6 +511,8 @@ class ParkingNode(Node):
     def close(self) -> None:
         if self.world is not None:
             self.world.close()
+        if self.lidar is not None:
+            self.lidar.close()
 
 
 def main(args=None) -> None:

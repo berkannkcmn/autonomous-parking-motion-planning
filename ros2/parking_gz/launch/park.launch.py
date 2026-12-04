@@ -42,7 +42,9 @@ ARGS = {
     "goal_mode": ("yaml", "yaml: as the scenario says | auto: plan nose-in AND tail-in, take the cheaper | fixed"),
     "isolate": ("true", "own GZ_PARTITION + ROS_DOMAIN_ID per launch (false: use the shell's)"),
     "give_up": ("0", "sim seconds without a path before reporting FAIL (0 = wait for the world to change)"),
-    "obstacles": ("gazebo", "gazebo: read live from the world (move/add objects in the GUI) | yaml: scenario file"),
+    "obstacles": ("gazebo", "gazebo: read live from the world (move/add objects in the GUI) | yaml: scenario "
+                            "file | lidar: only what the lidar has seen (needs lidar:=true)"),
+    "unknown_policy": ("free", "obstacles:=lidar -- unseen space is free (re-plan on discovery) | obstacle"),
     "lidar": ("true", "roof lidar + lidar_mapper (accumulated maps in RViz and ~/parking_gz_results/maps)"),
 }
 
@@ -108,6 +110,7 @@ def _setup(context):
             "world_name": "parking",
             "give_up": float(cfg["give_up"]),
             "goal_mode": cfg["goal_mode"],
+            "unknown_policy": cfg["unknown_policy"],
             "start_delay": (4.0 if cfg["gui"].lower() == "true" else 0.0) if cfg["start_delay"] == "auto"
             else float(cfg["start_delay"]),
         }],

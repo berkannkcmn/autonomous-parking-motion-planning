@@ -62,8 +62,29 @@ Kesinlik her yerde 1.0, araçların hepsi algılandı. Işın yükseklik eşiği
 etkisizdi (%1–5). Kapsamanın düşmesi bilinçli: emin olunmayan yer "bilinmiyor" kalır. Performans:
 RTF 1.0; 1280×720 kamera 103–107 fps (LiDAR'sız 110–118); tarama başına ~10 ms.
 
-Not: Planlayıcı şu an hâlâ `world_obstacles` (yer gerçeği) kullanır; LiDAR'dan engel çıkarıp planlayıcıya
-vermek ve boş park yeri tespiti sonraki adım.
+### LiDAR haritasıyla planlama (Seviye 2, `obstacles:=lidar`)
+
+```bash
+ros2 launch parking_gz park.launch.py scenario:=parallel_hard obstacles:=lidar            # bilinmeyen = boş
+ros2 launch parking_gz park.launch.py scenario:=parallel_hard obstacles:=lidar unknown_policy:=obstacle
+```
+
+Planlayıcı yalnızca aracın gördüğünü bilir: `lidar_obstacles.py` doluluk haritasını (0.2 s'de bir) çokgenlere
+çevirir; dolu hücreler engel, bilinmeyen hücreler `unknown_policy`'ye göre boş (iyimser, varsayılan) ya da
+engel (temkinli; aracın 3 m çevresi hariç). Harita değişip kalan yol kapanırsa araç durur ve yeniden planlar.
+**Acil durdurma katmanı:** her kontrol adımında canlı taramadaki araç-yüksekliği noktaları planlanan yolun
+önümüzdeki 1.2 m'si ile karşılaştırılır; nokta varsa araç hemen durur, harita güncellenince yeniden planlar
+(haritanın birkaç yüz ms gecikmesinden bağımsız). Çarpışma ve sonuç **her zaman gerçek dünyaya** göre
+değerlendirilir (WorldObstacles), aracın haritasına göre değil.
+
+İlk sonuçlar (iyimser politika): `parallel_hard`, `perpendicular_hard`, rastgele açılı (503) ve 18 araçlı rastgele
+dik (505) 4/4 başarılı, yanlış acil durdurma yok; kusursuz bilgiyle (Seviye 1) aynı ya da çok yakın planlar.
+Sürüş sırasında yola kutu bırakma: ilk sürümde (harita 1 Hz, acil durdurma yok) **çarptı** — bilgi zinciri
+~1.5–2 s gecikiyordu; harita 5 Hz + acil durdurma ile 2 acil durdurma + yeniden planlama, çarpışmasız park.
+Temkinli politika 4/4 başarısız ("hedef dolu"): hedef park yerinin bir kısmı başlangıçtan görünmüyor ve araç
+yerinde beklerken yeni bir şey göremiyor; bunun için ayrı bir keşif davranışı gerekir.
+Not: Haritayı 0.2 m'ye kabalaştırmak her aracı kenar başına ≤ 0.2 m büyütüp `parallel_hard`'ın 1.3 × boy
+boşluğunu kapatıyordu; planlama haritanın kendi 0.1 m çözünürlüğünde yapılır.
 
 ## Çalıştırma
 

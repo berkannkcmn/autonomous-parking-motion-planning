@@ -12,7 +12,8 @@ Per scan (10 Hz):
     * 3D map: all points, voxel-downsampled (VOXEL m), with their class
 
 Publishes (map frame): /mapping/scan (live scan, by class), /mapping/grid (OccupancyGrid,
-1 Hz), /mapping/cloud (accumulated voxels, 0.5 Hz). Every ``save_period`` s and at shutdown
+every ``grid_period`` = 0.2 s: the planner may plan on it), /mapping/cloud (accumulated voxels,
+0.5 Hz). Every ``save_period`` s and at shutdown
 it writes to ``~/parking_gz_results/maps/<scenario>_<time>/``: map.png (occupancy grid + top
 view of the 3D map with the true obstacles overlaid), map3d.ply (open in MeshLab/CloudCompare)
 and metrics.json (coverage, precision vs. ground truth, which obstacles were seen).
@@ -22,6 +23,7 @@ The ground truth (scenario obstacles) is used ONLY for this evaluation, never fo
 
 from __future__ import annotations
 
+import array
 import json
 import math
 import os
@@ -68,7 +70,7 @@ class LidarMapper(Node):
     def __init__(self) -> None:
         super().__init__("lidar_mapper")
         for name, default in (("scenario", "parallel_hard"), ("repo", ""), ("resolution", 0.1),
-                              ("margin", 8.0), ("save_period", 5.0), ("out_dir", ""),
+                              ("margin", 8.0), ("save_period", 5.0), ("out_dir", ""), ("grid_period", 0.2),
                               ("free_max_z", FREE_MAX_Z), ("world_file", ""), ("tag", ""),
                               ("free_rule", "virtual_scan")):
             self.declare_parameter(name, default)
@@ -114,6 +116,7 @@ class LidarMapper(Node):
         self.out = base / f"{stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         self.out.mkdir(parents=True, exist_ok=True)
         self.save_period = float(gp("save_period").value)
+        self.grid_period = float(gp("grid_period").value)  # [s] sim time between /mapping/grid messages
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub_scan = self.create_publisher(PointCloud2, "/mapping/scan", 5)
@@ -166,7 +169,7 @@ class LidarMapper(Node):
 
         stamp = msg.header.stamp
         self.pub_scan.publish(self._cloud_msg(stamp, wx[::2], wy[::2], wz[::2], cls[::2]))
-        if t - self.t_last_grid >= 1.0:
+        if t - self.t_last_grid >= self.grid_period - 1e-3:  # planning on the map needs it fresh
             self.t_last_grid = t
             self.pub_grid.publish(self._grid_msg(stamp))
         if t - self.t_last_cloud >= 2.0:
@@ -292,7 +295,9 @@ class LidarMapper(Node):
         msg.info.origin.orientation.w = 1.0
         prob = 1.0 / (1.0 + np.exp(-self.logodds))
         data = np.where(np.abs(self.logodds) < 0.05, -1, np.round(prob * 100)).astype(np.int8)
-        msg.data = data.reshape(-1).tolist()
+        buf = array.array("b")
+        buf.frombytes(data.reshape(-1).tobytes())  # much faster than a Python list at 5 Hz
+        msg.data = buf
         return msg
 
     # ------------------------------------------------------------------ evaluation / saving
