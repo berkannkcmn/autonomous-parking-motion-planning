@@ -44,7 +44,7 @@ from sensor_msgs.msg import PointCloud2, PointField
 from sensor_msgs_py import point_cloud2 as pc2
 from std_msgs.msg import Header
 
-from parking_gz.common import LIDAR, add_repo_to_path
+from parking_gz.common import CORNER_LIDARS, LIDAR, add_repo_to_path
 
 GROUND_Z, HIGH_Z = 0.25, 2.0  # [m] class boundaries (world height)
 # A ray clears a cell only where the beam is this low: a beam passing 1.9 m above a 1.5 m car
@@ -91,8 +91,16 @@ class LidarMapper(Node):
         else:
             self.truth_all = list(self.truth.obstacles)
         p = self.truth.params
-        self.mount = (p.center_offset, 0.0, LIDAR.height)
-        self.self_box = (p.length / 2 + 0.15, p.width / 2 + 0.15)  # half sizes around the sensor (body centre)
+        # the ego body in the VEHICLE frame (rear axle origin, +0.15 m): points inside are self hits
+        self.self_box = (-p.rear_overhang - 0.15, p.rear_to_front + 0.15, p.width / 2 + 0.15)
+        # sensors: (name, topic, mount x / y / z in the vehicle frame, yaw, blind ring radius, live-scan topic)
+        self.sensors = [("roof", LIDAR.topic + "/points", (LIDAR.x, 0.0, LIDAR.height), 0.0, NEAR_COVER,
+                         "/mapping/scan")]
+        if bool(self.declare_parameter("corner_lidars", True).value):
+            for c in CORNER_LIDARS:
+                near = (c.height - GROUND_Z) / math.tan(math.radians(-c.v_min_deg))  # ~1.1 m
+                self.sensors.append((c.name, c.topic + "/points", (c.x(p), 0.0, c.height), c.yaw, near,
+                                     f"/mapping/scan_{c.name}"))
         self.res = float(gp("resolution").value)
         x0, y0, x1, y1 = self.truth.bounds
         m = float(gp("margin").value)
@@ -119,11 +127,16 @@ class LidarMapper(Node):
         self.grid_period = float(gp("grid_period").value)  # [s] sim time between /mapping/grid messages
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.pub_scan = self.create_publisher(PointCloud2, "/mapping/scan", 5)
         self.pub_grid = self.create_publisher(OccupancyGrid, "/mapping/grid", latched)
         self.pub_cloud = self.create_publisher(PointCloud2, "/mapping/cloud", latched)
         self.create_subscription(Odometry, "/ego/odom", self._on_odom, 50)
-        self.create_subscription(PointCloud2, LIDAR.topic + "/points", self._on_cloud, 3)
+        self.scans_per_sensor = {}
+        for name, topic, mount, yaw, near, scan_topic in self.sensors:
+            pub = self.create_publisher(PointCloud2, scan_topic, 5)
+            self.scans_per_sensor[name] = 0
+            self.create_subscription(
+                PointCloud2, topic,
+                lambda msg, n=name, m=mount, y=yaw, r=near, pb=pub: self._on_cloud(msg, n, m, y, r, pb), 3)
         self.get_logger().info(f"mapping {self.nx}x{self.ny} cells @ {self.res} m -> {self.out}")
 
     # ------------------------------------------------------------------ inputs
@@ -142,7 +155,7 @@ class LidarMapper(Node):
         best = min(self.odom, key=lambda o: abs(o[0] - t))
         return best if abs(best[0] - t) < 0.2 else None
 
-    def _on_cloud(self, msg: PointCloud2) -> None:
+    def _on_cloud(self, msg: PointCloud2, name: str, mount, mount_yaw: float, near_cover: float, pub) -> None:
         t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         pose = self._pose_at(t)
         if pose is None:
@@ -150,25 +163,33 @@ class LidarMapper(Node):
         t0 = time.perf_counter()
         pts = pc2.read_points_numpy(msg, field_names=("x", "y", "z"), skip_nans=True).astype(np.float32)
         pts = pts[np.isfinite(pts).all(axis=1)]
-        hx, hy = self.self_box
-        pts = pts[~((np.abs(pts[:, 0]) < hx) & (np.abs(pts[:, 1]) < hy))]  # the ego car itself
-        if len(pts) == 0:
+        # sensor -> vehicle frame (rear axle origin)
+        mx, my, mz = mount
+        cm, sm = math.cos(mount_yaw), math.sin(mount_yaw)
+        vx = mx + cm * pts[:, 0] - sm * pts[:, 1]
+        vy = my + sm * pts[:, 0] + cm * pts[:, 1]
+        bx0, bx1, hy = self.self_box
+        keep = ~((vx > bx0) & (vx < bx1) & (np.abs(vy) < hy))  # the ego car itself
+        vx, vy, vz = vx[keep], vy[keep], mz + pts[keep, 2]
+        if len(vx) == 0:
             return
+        # vehicle -> world with the ego pose closest in time
         _, x, y, yaw = pose
         c, s = math.cos(yaw), math.sin(yaw)
-        mx, my, mz = self.mount
         sx, sy = x + c * mx - s * my, y + s * mx + c * my  # sensor position in the world
-        wx = sx + c * pts[:, 0] - s * pts[:, 1]
-        wy = sy + s * pts[:, 0] + c * pts[:, 1]
-        wz = mz + pts[:, 2]
+        wx = x + c * vx - s * vy
+        wy = y + s * vx + c * vy
+        wz = vz
         cls = np.where(wz < GROUND_Z, CLASS_GROUND, np.where(wz <= HIGH_Z, CLASS_OBST, CLASS_HIGH)).astype(np.int8)
-        self._update_grid(sx, sy, wx, wy, wz, cls)
+        self._update_grid(sx, sy, wx, wy, wz, cls, near_cover)
         self._update_voxels(wx, wy, wz, cls)
         self.n_scans += 1
+        self.scans_per_sensor[name] += 1
         self.proc_ms.append((time.perf_counter() - t0) * 1000)
 
         stamp = msg.header.stamp
-        self.pub_scan.publish(self._cloud_msg(stamp, wx[::2], wy[::2], wz[::2], cls[::2]))
+        step = 2 if name == "roof" else 1
+        pub.publish(self._cloud_msg(stamp, wx[::step], wy[::step], wz[::step], cls[::step]))
         if t - self.t_last_grid >= self.grid_period - 1e-3:  # planning on the map needs it fresh
             self.t_last_grid = t
             self.pub_grid.publish(self._grid_msg(stamp))
@@ -187,7 +208,7 @@ class LidarMapper(Node):
         ok = (ix >= 0) & (ix < self.nx) & (iy >= 0) & (iy < self.ny)
         return ix[ok], iy[ok]
 
-    def _free_cells_virtual_scan(self, sx, sy, wx, wy, cls) -> np.ndarray:
+    def _free_cells_virtual_scan(self, sx, sy, wx, wy, cls, near_cover: float = NEAR_COVER) -> np.ndarray:
         """Free space from a virtual 2D scan of the car-height band.
 
         Per azimuth bin: free from the near-coverage radius up to (closest car-height point - one
@@ -204,24 +225,25 @@ class LidarMapper(Node):
         d_gnd = np.zeros(N_BINS, np.float32)
         np.maximum.at(d_gnd, b[ground], r[ground])
         length = np.minimum(d_obs - self.res, d_gnd)
-        ok = length > NEAR_COVER
+        ok = length > near_cover
         if not ok.any():
             return np.zeros(0, np.int64)
         ang = (np.nonzero(ok)[0] + 0.5) / N_BINS * 2 * math.pi - math.pi
         length = length[ok]
-        steps = np.arange(NEAR_COVER, LIDAR.range_max, self.res * 0.7, dtype=np.float32)
+        steps = np.arange(near_cover, LIDAR.range_max, self.res * 0.7, dtype=np.float32)
         valid = steps[None, :] < length[:, None]
         fx = sx + np.cos(ang)[:, None] * steps[None, :]
         fy = sy + np.sin(ang)[:, None] * steps[None, :]
         fxi, fyi = self._cells(fx[valid], fy[valid])
         return np.unique(fyi * self.nx + fxi)
 
-    def _update_grid(self, sx, sy, wx, wy, wz, cls) -> None:
+    def _update_grid(self, sx, sy, wx, wy, wz, cls, near_cover: float = NEAR_COVER) -> None:
         hit = cls == CLASS_OBST
         hx, hy = self._cells(wx[hit], wy[hit])
         hit_flat = np.unique(hy * self.nx + hx)
         if self.free_rule == "virtual_scan":
-            free_flat = np.setdiff1d(self._free_cells_virtual_scan(sx, sy, wx, wy, cls), hit_flat, assume_unique=True)
+            free_flat = np.setdiff1d(self._free_cells_virtual_scan(sx, sy, wx, wy, cls, near_cover), hit_flat,
+                                     assume_unique=True)
             self._apply(hit_flat, free_flat)
             return
         # "beam_height" (first version): rays from the sensor to obstacle hits (stop one cell short)
@@ -332,7 +354,7 @@ class LidarMapper(Node):
         truly_free = inside & ~near
         return {
             "scenario": self.scenario, "scans": self.n_scans, "free_max_z": self.free_max_z,
-            "sticky_hits": self.sticky, "free_rule": self.free_rule,
+            "sticky_hits": self.sticky, "free_rule": self.free_rule, "scans_per_sensor": dict(self.scans_per_sensor),
             "coverage_workspace": round(float((observed & inside).sum() / inside.sum()), 3),
             # share of the truly free workspace that the map marks free (what a planner could use)
             "free_found": round(float((free & truly_free).sum() / max(truly_free.sum(), 1)), 3),

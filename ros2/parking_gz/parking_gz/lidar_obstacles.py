@@ -6,7 +6,9 @@ The grid (/mapping/grid from lidar_mapper) is turned into shapely polygons for P
         - "free"     : optimistic, the usual choice for navigation in unknown space -- plan as if
                        unseen space were free and re-plan when the lidar reveals something
         - "obstacle" : conservative -- unseen space blocks, except around the car itself
-                       (NEAR_FREE m: the lidar's near blind ring, see lidar_mapper.NEAR_COVER)
+                       (NEAR_FREE m around the sensor: the lidar's near blind ring, see
+                       lidar_mapper.NEAR_COVER; ``center_offset`` = sensor position ahead of the
+                       rear axle)
 Cells can be max-pooled to ``cell`` m (a block is blocked if any of its cells is); the default
 keeps the map resolution (0.1 m): pooling to 0.2 m grew every car by up to 0.2 m per side and
 closed the 1.3 x length slot of parallel_hard. Cells are merged row by row into boxes before the

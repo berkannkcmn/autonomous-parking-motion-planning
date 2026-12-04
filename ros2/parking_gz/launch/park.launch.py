@@ -92,7 +92,8 @@ def _setup(context):
             "/ego/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry",
             *[f"/ego/{k}@std_msgs/msg/Float64]gz.msgs.Double"
               for k in ("steer_fl", "steer_fr", "wheel_rl", "wheel_rr")],
-            *(["/ego/lidar/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked"] if lidar else []),
+            *([f"{t}/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked"
+               for t in ("/ego/lidar", "/ego/lidar_front", "/ego/lidar_rear")] if lidar else []),
         ],
         parameters=[{"use_sim_time": True}],
     )

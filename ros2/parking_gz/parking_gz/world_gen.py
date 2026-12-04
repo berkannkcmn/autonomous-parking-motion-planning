@@ -214,7 +214,7 @@ def lidar_sensor(params, r: float) -> str:
     from parking_gz.common import LIDAR as S
     return f"""
         <sensor name="lidar" type="gpu_lidar">
-          <pose>{_f(params.center_offset, 0, S.height - r, 0, 0, 0)}</pose>
+          <pose>{_f(S.x, 0, S.height - r, 0, 0, 0)}</pose>
           <topic>{S.topic}</topic><gz_frame_id>lidar_link</gz_frame_id>
           <update_rate>{S.rate}</update_rate><always_on>true</always_on><visualize>false</visualize>
           <lidar>
@@ -230,16 +230,49 @@ def lidar_sensor(params, r: float) -> str:
         </sensor>"""
 
 
-def lidar_mount(co: float, r: float) -> str:
+def corner_lidars(params, r: float) -> str:
+    """Front / rear bumper lidars (common.CORNER_LIDARS) + their small housings. The sensor sits
+    just outside its housing (gpu_lidar renders visuals)."""
+    from parking_gz.common import CORNER_LIDARS
+    out = []
+    for S in CORNER_LIDARS:
+        x, yaw = S.x(params), S.yaw
+        half = math.radians(S.h_fov_deg) / 2
+        inward = -0.04 if S.name == "front" else 0.04
+        out.append(f"""
+        <sensor name="lidar_{S.name}" type="gpu_lidar">
+          <pose>{_f(x, 0, S.height - r, 0, 0, yaw)}</pose>
+          <topic>{S.topic}</topic><gz_frame_id>lidar_{S.name}_link</gz_frame_id>
+          <update_rate>{S.rate}</update_rate><always_on>true</always_on><visualize>false</visualize>
+          <lidar>
+            <scan>
+              <horizontal><samples>{S.h_samples}</samples><resolution>1</resolution>
+                <min_angle>{-half:.6f}</min_angle><max_angle>{half:.6f}</max_angle></horizontal>
+              <vertical><samples>{S.channels}</samples><resolution>1</resolution>
+                <min_angle>{math.radians(S.v_min_deg):.6f}</min_angle><max_angle>{math.radians(S.v_max_deg):.6f}</max_angle></vertical>
+            </scan>
+            <range><min>{S.range_min}</min><max>{S.range_max}</max><resolution>0.01</resolution></range>
+            <noise><type>gaussian</type><mean>0</mean><stddev>{S.noise_std}</stddev></noise>
+          </lidar>
+        </sensor>""")
+        out.append(_box_visual(f"lidar_{S.name}_housing", (x + inward, 0, S.height - r, 0, 0, 0), (0.06, 0.11, 0.07),
+                               (0.06, 0.06, 0.07)))
+    return "".join(out)
+
+
+def lidar_mount(r: float) -> str:
     """Roof rack + pedestal holding the lidar (visual only), like research cars / robotaxis:
-    two cross bars on feet on the roof (Prius roof 1.47-1.54 m under the mount), a plate on the
-    bars and a pedestal up to the sensor head (1.72-1.88 m). The measuring point LIDAR.height =
-    1.9 m stays just ABOVE the head: gpu_lidar renders visuals, a sensor inside its own housing
-    would be blind. Self hits on the rack are removed by lidar_mapper's ego box filter.
-    Heights are world heights; the chassis frame sits at z = r."""
+    two cross bars on feet on the roof, a plate on the bars and a pedestal up to the sensor head
+    (1.72-1.88 m), centred on the middle of the Prius roof (LIDAR.x). The measuring point
+    LIDAR.height = 1.9 m stays just ABOVE the head: gpu_lidar renders visuals, a sensor inside
+    its own housing would be blind. Self hits on the rack are removed by lidar_mapper's ego
+    box filter. Heights are world heights; the chassis frame sits at z = r."""
+    from parking_gz.common import LIDAR
+    co = LIDAR.x
     dark, metal = (0.08, 0.08, 0.09), (0.35, 0.36, 0.38)
     v = []
-    for k, (x, roof) in enumerate(((co - 0.40, 1.53), (co + 0.38, 1.48))):  # rear / front bar
+    # roof height under the bars (Prius mesh): ~1.49 m at 0.45 m, ~1.51 m at 1.22 m from the rear axle
+    for k, (x, roof) in enumerate(((co - 0.39, 1.49), (co + 0.38, 1.51))):  # rear / front bar
         v.append(_box_visual(f"rack_bar_{k}", (x, 0, 1.575 - r, 0, 0, 0), (0.06, 1.18, 0.04), metal))
         for side in (-1, 1):  # feet down to the roof
             h = 1.555 - roof
@@ -325,7 +358,8 @@ def ego_vehicle(start, params, g: GzVehicleGeometry = GZ_GEOMETRY, variant: str 
         {_box_collision("body_col", (co, 0, z_bottom + 0.6, 0, 0, 0), (length, width, 1.2), mu=0.5)}
         {body}
         {lidar_sensor(params, r) if lidar else ""}
-        {lidar_mount(co, r) if lidar else ""}
+        {lidar_mount(r) if lidar else ""}
+        {corner_lidars(params, r) if lidar else ""}
       </link>
       {wheel_link("rl", 0.0, half, False)}{wheel_link("rr", 0.0, -half, False)}
       {steer_link("fl", half)}{steer_link("fr", -half)}

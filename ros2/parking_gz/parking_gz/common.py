@@ -59,10 +59,12 @@ class LidarSpec:
 
     The vertical field of view looks further down (-30 deg) than a VLP-16 (+-15 deg): with the
     sensor at 1.9 m, the lowest beam still hits a 1.5 m high car body 1 m away, which matters
-    next to a parked car. Mounted above the body centre (``params.center_offset`` ahead of the
-    rear axle). Shared by world_gen (SDF sensor) and lidar_mapper (extrinsics).
+    next to a parked car. Mounted on a roof rack in the middle of the Prius roof (the roof spans
+    0.07-1.60 m ahead of the rear axle). Shared by world_gen (SDF sensor + rack), lidar_mapper
+    (extrinsics, ego filter) and lidar_obstacles (blind ring around the sensor).
     """
 
+    x: float = 0.84  # ahead of the rear axle [m] (middle of the roof)
     height: float = 1.9  # above the ground [m]
     channels: int = 32
     h_samples: int = 720  # 0.5 deg
@@ -76,6 +78,45 @@ class LidarSpec:
 
 
 LIDAR = LidarSpec()
+
+
+@dataclass(frozen=True)
+class CornerLidarSpec:
+    """Low short-range bumper lidar (front / rear centre), like the bumper sensors of real cars.
+
+    It covers what the roof lidar cannot see: its blind ring (~2.9 m around the roof sensor,
+    where even the lowest beam passes above 0.25 m) reaches past the bumpers. Mounted 0.55 m
+    high, 200 deg wide, so its own blind ring is only ~1.1 m. ``outward`` = how far in front of
+    the bumper (front) / behind it (rear) the sensor sits.
+    """
+
+    name: str  # "front" | "rear"
+    height: float = 0.55
+    outward: float = 0.03
+    channels: int = 8
+    h_samples: int = 400  # 0.5 deg over 200 deg
+    h_fov_deg: float = 200.0
+    v_min_deg: float = -15.0
+    v_max_deg: float = 15.0
+    range_min: float = 0.1
+    range_max: float = 10.0
+    rate: float = 10.0
+    noise_std: float = 0.01
+
+    @property
+    def topic(self) -> str:
+        return f"/ego/lidar_{self.name}"
+
+    @property
+    def yaw(self) -> float:
+        return 0.0 if self.name == "front" else math.pi
+
+    def x(self, params) -> float:
+        """Position ahead of the rear axle for the repo's VehicleParams."""
+        return params.rear_to_front + self.outward if self.name == "front" else -(params.rear_overhang + self.outward)
+
+
+CORNER_LIDARS = (CornerLidarSpec("front"), CornerLidarSpec("rear"))
 
 
 def ackermann_commands(v: float, steer: float, wheelbase: float, g: GzVehicleGeometry = GZ_GEOMETRY

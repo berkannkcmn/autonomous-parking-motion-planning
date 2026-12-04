@@ -62,6 +62,34 @@ Visualization Manager:
         Reliability Policy: Best Effort
         History Policy: Keep Last
         Depth: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Bumper lidar front (live)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 170; 0
+      Alpha: 0.9
+      Topic:
+        Value: /mapping/scan_front
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Bumper lidar rear (live)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 80; 200
+      Alpha: 0.9
+      Topic:
+        Value: /mapping/scan_rear
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
     - Class: rviz_default_plugins/MarkerArray
       Name: Scene
       Enabled: true
