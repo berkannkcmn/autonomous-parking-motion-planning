@@ -25,6 +25,7 @@ from ament_index_python.packages import get_package_share_directory
 
 import random
 
+from parking_gz.common import CORNER_LIDARS, LIDAR
 from parking_gz.random_scenario import generate
 from parking_gz.world_gen import build_world
 
@@ -45,7 +46,9 @@ ARGS = {
     "obstacles": ("gazebo", "gazebo: read live from the world (move/add objects in the GUI) | yaml: scenario "
                             "file | lidar: only what the lidar has seen (needs lidar:=true)"),
     "unknown_policy": ("free", "obstacles:=lidar -- unseen space is free (re-plan on discovery) | obstacle"),
-    "lidar": ("true", "roof lidar + lidar_mapper (accumulated maps in RViz and ~/parking_gz_results/maps)"),
+    "lidar": ("true", "roof + 4 corner lidars + lidar_mapper (accumulated maps in RViz and ~/parking_gz_results/maps)"),
+    "lidar_model": ("realistic", "realistic: drop returns a real lidar would not get (dark / glancing / far "
+                                 "surfaces, 1 % random) | ideal: every Gazebo return"),
 }
 
 
@@ -93,7 +96,7 @@ def _setup(context):
             *[f"/ego/{k}@std_msgs/msg/Float64]gz.msgs.Double"
               for k in ("steer_fl", "steer_fr", "wheel_rl", "wheel_rr")],
             *([f"{t}/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked"
-               for t in ("/ego/lidar", "/ego/lidar_front", "/ego/lidar_rear")] if lidar else []),
+               for t in (LIDAR.topic, *(c.topic for c in CORNER_LIDARS))] if lidar else []),
         ],
         parameters=[{"use_sim_time": True}],
     )
@@ -120,7 +123,8 @@ def _setup(context):
     if lidar:
         actions.append(Node(package="parking_gz", executable="lidar_mapper", output="screen",
                             parameters=[{"use_sim_time": True, "scenario": cfg["scenario"], "repo": cfg["repo"],
-                                         "world_file": str(world)}]))
+                                         "world_file": str(world), "lidar_model": cfg["lidar_model"],
+                                         "seed": int(cfg["seed"])}]))
     if cfg["rviz"].lower() == "true":
         rviz_cfg = Path(get_package_share_directory("parking_gz")) / "rviz" / "parking.rviz"
         actions.append(Node(package="rviz2", executable="rviz2", arguments=["-d", str(rviz_cfg)],

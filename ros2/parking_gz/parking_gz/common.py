@@ -73,7 +73,8 @@ class LidarSpec:
     range_min: float = 0.5
     range_max: float = 30.0
     rate: float = 10.0  # [Hz]
-    noise_std: float = 0.01  # [m]
+    noise_std: float = 0.02  # [m] (2 cm: typical range precision of automotive lidars)
+    r10: float = 45.0  # [m] detection range on a 10 % reflective target at normal incidence (OS1-32 class)
     topic: str = "/ego/lidar"  # gz publishes LaserScan here and PointCloudPacked on <topic>/points
 
 
@@ -82,41 +83,56 @@ LIDAR = LidarSpec()
 
 @dataclass(frozen=True)
 class CornerLidarSpec:
-    """Low short-range bumper lidar (front / rear centre), like the bumper sensors of real cars.
+    """Short-range near-field lidar at a bumper corner (fl / fr / rl / rr), like the perimeter
+    lidars of robotaxis (Ouster OS0 / Hesai QT class: wide vertical field of view, ~15-20 m).
 
-    It covers what the roof lidar cannot see: its blind ring (~2.9 m around the roof sensor,
-    where even the lowest beam passes above 0.25 m) reaches past the bumpers. Mounted 0.55 m
-    high, 200 deg wide, so its own blind ring is only ~1.1 m. ``outward`` = how far in front of
-    the bumper (front) / behind it (rear) the sensor sits.
+    The four cover what the roof lidar cannot see: its blind ring (~2.9 m around the roof
+    sensor, where even the lowest beam passes above 0.25 m) reaches past the bumpers. Each looks
+    diagonally outwards (45 deg off the car axis), 120 deg wide, -45..+15 deg vertically: two
+    neighbours overlap at the bumper centre and the side, and the blind ring is only ~0.3 m.
+    Mounted at the corner of the body's bounding box (the Prius corners are rounded, so the
+    sensor sits just outside the body).
     """
 
-    name: str  # "front" | "rear"
+    name: str  # "fl" | "fr" | "rl" | "rr"
     height: float = 0.55
-    outward: float = 0.03
-    channels: int = 8
-    h_samples: int = 400  # 0.5 deg over 200 deg
-    h_fov_deg: float = 200.0
-    v_min_deg: float = -15.0
+    channels: int = 16
+    h_samples: int = 240  # 0.5 deg over 120 deg
+    h_fov_deg: float = 120.0
+    v_min_deg: float = -45.0
     v_max_deg: float = 15.0
     range_min: float = 0.1
-    range_max: float = 10.0
+    range_max: float = 15.0
     rate: float = 10.0
-    noise_std: float = 0.01
+    noise_std: float = 0.02  # [m] (2 cm: typical range precision)
+    r10: float = 15.0  # [m] detection range on a 10 % reflective target at normal incidence
 
     @property
     def topic(self) -> str:
         return f"/ego/lidar_{self.name}"
 
     @property
+    def front(self) -> bool:
+        return self.name[0] == "f"
+
+    @property
+    def left(self) -> bool:
+        return self.name[1] == "l"
+
+    @property
     def yaw(self) -> float:
-        return 0.0 if self.name == "front" else math.pi
+        """Viewing direction in the vehicle frame: 45 deg outwards from the car axis."""
+        return math.radians((45.0 if self.front else 135.0) * (1 if self.left else -1))
 
     def x(self, params) -> float:
         """Position ahead of the rear axle for the repo's VehicleParams."""
-        return params.rear_to_front + self.outward if self.name == "front" else -(params.rear_overhang + self.outward)
+        return params.rear_to_front if self.front else -params.rear_overhang
+
+    def y(self, params) -> float:
+        return (params.width / 2) * (1 if self.left else -1)
 
 
-CORNER_LIDARS = (CornerLidarSpec("front"), CornerLidarSpec("rear"))
+CORNER_LIDARS = tuple(CornerLidarSpec(n) for n in ("fl", "fr", "rl", "rr"))
 
 
 def ackermann_commands(v: float, steer: float, wheelbase: float, g: GzVehicleGeometry = GZ_GEOMETRY

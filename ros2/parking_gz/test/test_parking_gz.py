@@ -136,6 +136,40 @@ def test_world_obstacles_match_yaml(tmp_path):
         assert poly.symmetric_difference(rect).area < 1e-3
 
 
+def _organized_plane(origin, u, v, nu=40, nv=8, du=0.05, dv=0.05):
+    """Organized cloud (nv x nu x 3) on the plane origin + i*du*u + j*dv*v (sensor at 0)."""
+    import numpy as np
+    i, j = np.meshgrid(np.arange(nu) - nu / 2, np.arange(nv) - nv / 2)
+    return (np.asarray(origin)[None, None, :] + (i * du)[..., None] * np.asarray(u)
+            + (j * dv)[..., None] * np.asarray(v)).astype(np.float32)
+
+
+def test_lidar_return_model():
+    """Realistic returns: a wall facing the sensor keeps (almost) every point; grazing far ground
+    and a black car side-on far away lose them; the incidence angle comes from the neighbours."""
+    import numpy as np
+    from parking_gz.sensor_model import ReturnModel, incidence_cos, keep_mask
+
+    rng = np.random.default_rng(0)
+    model = ReturnModel(r10=45.0)
+    wall = _organized_plane((10.0, 0.0, 0.0), (0, 1, 0), (0, 0, 1))  # facing the sensor, 10 m
+    assert np.median(incidence_cos(wall)) > 0.99
+    assert keep_mask(wall, np.full(wall.shape[:2], 0.1), model, rng).mean() > 0.95
+    ground = _organized_plane((25.0, 0.0, -1.9), (0, 1, 0), (1, 0, 0), du=0.1, dv=0.5)  # 1.9 m below, 25 m
+    assert np.median(incidence_cos(ground)) < 0.1
+    assert keep_mask(ground, np.full(ground.shape[:2], 0.1), model, rng).mean() < 0.05
+    side = _organized_plane((18.0, 0.0, 0.0), (1, 0.2, 0), (0, 0, 1))  # black car seen at a glancing angle
+    assert keep_mask(side, np.full(side.shape[:2], 0.05), model, rng).mean() < 0.3
+    assert keep_mask(side, np.full(side.shape[:2], 0.7), model, rng).mean() > 0.9  # white paint: fine
+    # the far ground behind an object edge keeps its grazing normal (no depth-jump artefact)
+    edge = ground.copy()
+    edge[:, :3] = _organized_plane((8.0, 0.0, 0.0), (0, 1, 0), (0, 0, 1), nu=3)  # a pole in front
+    assert np.median(incidence_cos(edge)[:, 4:]) < 0.1
+    holes = wall.copy()
+    holes[:, ::5] = np.nan  # missing returns are never "kept"
+    assert not keep_mask(holes, np.full(holes.shape[:2], 0.5), model, rng)[:, ::5].any()
+
+
 def test_lidar_visibility():
     """3D line of sight of the ego lidars: open view -> visible; behind a 3 m wall -> hidden;
     a low block right behind a 1.5 m car is hidden from the roof lidar but the line over a

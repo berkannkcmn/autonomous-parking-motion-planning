@@ -99,6 +99,24 @@ Rastgele sahnelerde araçlar dış hatlarıyla çarpıştıktan sonra Seviye 1 v
 
 Performans 3 LiDAR ile: RTF 1.0, kamera 106 fps.
 
+**Gerçekçi LiDAR (`lidar_model:=realistic`, varsayılan):** Gazebo'nun LiDAR'ı her ışını kusursuz döndürür;
+gerçek sensörler koyu, sığ açılı ve uzak yüzeylerde dönüş kaybeder. `sensor_model.py` noktaları haritalamadan
+önce LiDAR denklemine göre düşürür: en uzak algılama mesafesi `r10 · √(ρ·cosθ / 0.1)`; ρ = yüzeyin yansıtıcılığı
+(noktanın intensity alanı = görselin `<laser_retro>` değeri: siyah boya 0.05 … beyaz 0.7, asfalt 0.1, çim 0.3,
+diğerleri 0.3), θ = geliş açısı (düzenli buluttaki komşulardan), `r10` = %10 yansıtıcı hedefte menzil (tavan
+45 m, köşe 15 m); ayrıca %1 rastgele kayıp. Gürültü 2 cm. Tampon sensörleri yerine 4 köşe LiDAR'ı (120° yatay,
+−45…+15° dikey, 16 kanal, 15 m; kör halka ~0.3 m). `lidar_model:=ideal` kaybı kapatır.
+
+| sahne | ideal | gerçekçi (dönüşlerin tutulan oranı) |
+|---|---|---|
+| parallel_hard | başarılı, 0.10 m, araçlar 4/4 | başarılı, 0.15 m, 4/4 (%94) |
+| perpendicular_hard | başarılı, 0.17 m, 4/4 | başarılı, 0.17 m, 4/4 (%95) |
+| rastgele açılı 503 | başarılı, 0.30 m, 11/11 | başarılı, 0.41 m, 11/11 (%96), harita doldukça 2 yeniden plan |
+| rastgele dik 505 | başarılı, 0.25 m, 18/18 | başarılı, 0.27 m, 17/18 (%97): uzak köşedeki siyah hatchback (12 m, yandan) haritaya girmedi |
+| kutu testi | başarılı, 2 acil durdurma | başarılı, 2 acil durdurma |
+
+Kesinlik her yerde ≥ 0.999. Performans (tavan + 4 köşe): RTF 1.0, 1280×720 kamera 119 fps.
+
 **Planlayıcı eğrilik payı (repo değişikliği):** Gazebo'da durup yeniden planlanan bir yolda araç, vites
 değişiminden sonraki tam kilit geri yayda plandan 0.29 m saptı ve park etmiş araca sürttü; aynı plan repo'nun
 2D simülatöründe de aynı şekilde sapıyor. Neden: Hybrid A* yolları aracın en dar dönüşüyle (eğrilik sınırının

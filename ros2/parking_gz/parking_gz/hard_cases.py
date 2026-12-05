@@ -64,8 +64,8 @@ def sensors_at(state, params) -> list[Sensor]:
     out = [Sensor((x + LIDAR.x * c, y + LIDAR.x * s, LIDAR.height), yaw, 2 * math.pi,
                   math.radians(LIDAR.v_min_deg), math.radians(LIDAR.v_max_deg), LIDAR.range_max, True)]
     for b in CORNER_LIDARS:
-        bx = b.x(params)
-        out.append(Sensor((x + bx * c, y + bx * s, b.height), yaw + b.yaw, math.radians(b.h_fov_deg),
+        bx, by = b.x(params), b.y(params)
+        out.append(Sensor((x + bx * c - by * s, y + bx * s + by * c, b.height), yaw + b.yaw, math.radians(b.h_fov_deg),
                           math.radians(b.v_min_deg), math.radians(b.v_max_deg), b.range_max, False))
     return out
 

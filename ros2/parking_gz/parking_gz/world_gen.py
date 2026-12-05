@@ -44,9 +44,22 @@ def _catalog() -> tuple[dict[str, dict], Path]:
     return {v["id"]: v for v in cat}, assets
 
 
+# Lidar reflectivity (near infrared, ~905 nm) of the body paint per catalog colour: what the
+# realistic lidar model (sensor_model) reads back from the points' intensity (<laser_retro>).
+# Dark paint returns little, especially at glancing angles; light paint a lot.
+PAINT_REFLECTIVITY = {"black": 0.05, "darkblue": 0.08, "green": 0.15, "blue": 0.15, "red": 0.2,
+                      "orange": 0.4, "yellow": 0.5, "beige": 0.55, "white": 0.7, "original": 0.4}
+ASPHALT_REFLECTIVITY, GRASS_REFLECTIVITY = 0.1, 0.3
+
+
+def _retro(value: float | None) -> str:
+    return f"<laser_retro>{value:.3f}</laser_retro>" if value else ""
+
+
 def _vehicle_visual(name: str, v: dict, assets: Path, fit: tuple[float, float] | None = None) -> str:
     """Mesh visual of a catalog vehicle centred on the link origin, front along +x.
-    ``fit=(length, width)`` stretches it into a given rectangle (legacy scenarios)."""
+    ``fit=(length, width)`` stretches it into a given rectangle (legacy scenarios). Carries the
+    paint's lidar reflectivity (PAINT_REFLECTIVITY)."""
     sx = sy = sz = 1.0
     if fit is not None:
         sx, sy = fit[0] / v["length"], fit[1] / v["width"]
@@ -56,7 +69,8 @@ def _vehicle_visual(name: str, v: dict, assets: Path, fit: tuple[float, float] |
     along_y = abs(math.sin(yaw)) > 0.5
     scale = (k * (sy if along_y else sx), k * (sx if along_y else sy), k * sz)
     ox, oy, oz = v["offset"]
-    return _mesh_visual(name, str(assets / v["mesh"]), (ox * sx, oy * sy, oz * sz, 0, 0, yaw), scale)
+    return _mesh_visual(name, str(assets / v["mesh"]), (ox * sx, oy * sy, oz * sz, 0, 0, yaw), scale,
+                        retro=PAINT_REFLECTIVITY.get(v.get("color", "original"), 0.4))
 
 
 def _texture_dir() -> Path:
@@ -100,10 +114,11 @@ def _box_collision(name, pose, size, mu: float = 0.8) -> str:
             f"</collision>")
 
 
-def _mesh_visual(name, uri, pose, scale, submesh: str | None = None, center: bool = False) -> str:
+def _mesh_visual(name, uri, pose, scale, submesh: str | None = None, center: bool = False,
+                 retro: float | None = None) -> str:
     sub = f"<submesh><name>{submesh}</name><center>{str(center).lower()}</center></submesh>" if submesh else ""
     return (f'<visual name="{name}"><pose>{_f(*pose)}</pose><geometry><mesh><uri>{uri}</uri>'
-            f"<scale>{_f(*scale)}</scale>{sub}</mesh></geometry></visual>")
+            f"<scale>{_f(*scale)}</scale>{sub}</mesh></geometry>{_retro(retro)}</visual>")
 
 
 def _include(name: str, fuel_name: str, pose) -> str:
@@ -112,7 +127,7 @@ def _include(name: str, fuel_name: str, pose) -> str:
 
 
 def _tiles(name: str, x0, y0, x1, y1, tile: float, z: float, texture: Path | list[Path],
-           thickness: float = 0.01) -> str:
+           thickness: float = 0.01, retro: float | None = None) -> str:
     """Cover a rectangle with textured tiles (Gazebo maps a texture once per box face).
     With several textures, tiles pick one deterministically (breaks up visible repetition)."""
     textures = texture if isinstance(texture, list) else [texture]
@@ -125,7 +140,8 @@ def _tiles(name: str, x0, y0, x1, y1, tile: float, z: float, texture: Path | lis
             t = textures[0] if r < 4 or len(textures) == 1 else textures[1 + (r - 4) % (len(textures) - 1)]
             vis.append(f'<visual name="{name}_{i}_{j}"><cast_shadows>false</cast_shadows>'
                        f"<pose>{_f(x0 + (i + 0.5) * tx, y0 + (j + 0.5) * ty, z, 0, 0, 0)}</pose>"
-                       f"<geometry><box><size>{_f(tx, ty, thickness)}</size></box></geometry>{_textured(t)}</visual>")
+                       f"<geometry><box><size>{_f(tx, ty, thickness)}</size></box></geometry>{_textured(t)}"
+                       f"{_retro(retro)}</visual>")
     return "".join(vis)
 
 
@@ -250,17 +266,18 @@ def lidar_sensor(params, r: float) -> str:
 
 
 def corner_lidars(params, r: float) -> str:
-    """Front / rear bumper lidars (common.CORNER_LIDARS) + their small housings. The sensor sits
-    just outside its housing (gpu_lidar renders visuals)."""
+    """Corner lidars (common.CORNER_LIDARS) + their small housings. Each sensor sits at a corner
+    of the body's bounding box, just outside the (rounded) visual body and in front of its
+    housing (gpu_lidar renders visuals: a sensor inside a visual would be blind)."""
     from parking_gz.common import CORNER_LIDARS
     out = []
     for S in CORNER_LIDARS:
-        x, yaw = S.x(params), S.yaw
+        x, y, yaw = S.x(params), S.y(params), S.yaw
         half = math.radians(S.h_fov_deg) / 2
-        inward = -0.04 if S.name == "front" else 0.04
+        hx, hy = x - 0.06 * math.cos(yaw), y - 0.06 * math.sin(yaw)  # housing: behind the sensor
         out.append(f"""
         <sensor name="lidar_{S.name}" type="gpu_lidar">
-          <pose>{_f(x, 0, S.height - r, 0, 0, yaw)}</pose>
+          <pose>{_f(x, y, S.height - r, 0, 0, yaw)}</pose>
           <topic>{S.topic}</topic><gz_frame_id>lidar_{S.name}_link</gz_frame_id>
           <update_rate>{S.rate}</update_rate><always_on>true</always_on><visualize>false</visualize>
           <lidar>
@@ -274,7 +291,7 @@ def corner_lidars(params, r: float) -> str:
             <noise><type>gaussian</type><mean>0</mean><stddev>{S.noise_std}</stddev></noise>
           </lidar>
         </sensor>""")
-        out.append(_box_visual(f"lidar_{S.name}_housing", (x + inward, 0, S.height - r, 0, 0, 0), (0.06, 0.11, 0.07),
+        out.append(_box_visual(f"lidar_{S.name}_housing", (hx, hy, S.height - r, 0, 0, yaw), (0.07, 0.09, 0.08),
                                (0.06, 0.06, 0.07)))
     return "".join(out)
 
@@ -562,9 +579,11 @@ def scenery(cfg: dict, bounds, kind: str, theme: dict | None = None) -> str:
 
     vis, col, models = [], [], []
     # ground: grass around, asphalt on the road / lot
-    vis.append(_tiles("grass", ax0 - 20, y0 - sw - 30, ax1 + 20, road_y1 + sw + 20, 10.0, -0.004, grass))
+    vis.append(_tiles("grass", ax0 - 20, y0 - sw - 30, ax1 + 20, road_y1 + sw + 20, 10.0, -0.004, grass,
+                      retro=GRASS_REFLECTIVITY))
     from parking_gz import scene_dressing as dress
-    vis.append(_tiles("asphalt", ax0, y0, ax1, road_y1, 4.0, 0.0, dress.asphalt_variants(asphalt)))
+    vis.append(_tiles("asphalt", ax0, y0, ax1, road_y1, 4.0, 0.0, dress.asphalt_variants(asphalt),
+                      retro=ASPHALT_REFLECTIVITY))
 
     concrete, curb_rgb = theme.get("sidewalk_rgb", (0.70, 0.69, 0.66)), theme.get("curb_rgb", (0.80, 0.80, 0.78))
     pavers = dress.paver_texture(concrete)

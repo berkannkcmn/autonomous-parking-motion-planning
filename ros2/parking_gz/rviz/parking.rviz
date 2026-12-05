@@ -63,7 +63,7 @@ Visualization Manager:
         History Policy: Keep Last
         Depth: 2
     - Class: rviz_default_plugins/PointCloud2
-      Name: Bumper lidar front (live)
+      Name: Corner lidar front-left (live)
       Enabled: true
       Style: Points
       Size (Pixels): 3
@@ -71,13 +71,27 @@ Visualization Manager:
       Color: 255; 170; 0
       Alpha: 0.9
       Topic:
-        Value: /mapping/scan_front
+        Value: /mapping/scan_fl
         Durability Policy: Volatile
         Reliability Policy: Best Effort
         History Policy: Keep Last
         Depth: 2
     - Class: rviz_default_plugins/PointCloud2
-      Name: Bumper lidar rear (live)
+      Name: Corner lidar front-right (live)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 220; 60
+      Alpha: 0.9
+      Topic:
+        Value: /mapping/scan_fr
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Corner lidar rear-left (live)
       Enabled: true
       Style: Points
       Size (Pixels): 3
@@ -85,7 +99,21 @@ Visualization Manager:
       Color: 255; 80; 200
       Alpha: 0.9
       Topic:
-        Value: /mapping/scan_rear
+        Value: /mapping/scan_rl
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Corner lidar rear-right (live)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 200; 80; 255
+      Alpha: 0.9
+      Topic:
+        Value: /mapping/scan_rr
         Durability Policy: Volatile
         Reliability Policy: Best Effort
         History Policy: Keep Last

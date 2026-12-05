@@ -144,7 +144,8 @@ class ParkingNode(Node):
                 from sensor_msgs.msg import PointCloud2
                 self.t_lidar_first = None  # wall time of the first lidar map
                 self.scan_xy = {}  # newest car-height points per sensor (roof + bumper lidars)
-                for topic in ("/mapping/scan", "/mapping/scan_front", "/mapping/scan_rear"):
+                from parking_gz.common import CORNER_LIDARS
+                for topic in ("/mapping/scan", *(f"/mapping/scan_{c.name}" for c in CORNER_LIDARS)):
                     self.create_subscription(PointCloud2, topic, lambda m, k=topic: self._on_scan(m, k), 5)
                 self.estops = 0
         elif self.source != "yaml":

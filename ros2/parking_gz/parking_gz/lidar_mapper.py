@@ -45,6 +45,7 @@ from sensor_msgs_py import point_cloud2 as pc2
 from std_msgs.msg import Header
 
 from parking_gz.common import CORNER_LIDARS, LIDAR, add_repo_to_path
+from parking_gz.sensor_model import ReturnModel, keep_mask
 
 GROUND_Z, HIGH_Z = 0.25, 2.0  # [m] class boundaries (world height)
 # A ray clears a cell only where the beam is this low: a beam passing 1.9 m above a 1.5 m car
@@ -93,14 +94,20 @@ class LidarMapper(Node):
         p = self.truth.params
         # the ego body in the VEHICLE frame (rear axle origin, +0.15 m): points inside are self hits
         self.self_box = (-p.rear_overhang - 0.15, p.rear_to_front + 0.15, p.width / 2 + 0.15)
-        # sensors: (name, topic, mount x / y / z in the vehicle frame, yaw, blind ring radius, live-scan topic)
+        # return model: "realistic" drops the returns a real sensor would not get (dark, glancing,
+        # distant surfaces; see sensor_model); "ideal" keeps every Gazebo return
+        self.lidar_model = self.declare_parameter("lidar_model", "realistic").value
+        self.rng = np.random.default_rng(int(self.declare_parameter("seed", 0).value))
+        self.returns_kept = {"in": 0, "kept": 0}
+        # sensors: (name, topic, mount x / y / z in the vehicle frame, yaw, blind ring radius,
+        #           live-scan topic, return model)
         self.sensors = [("roof", LIDAR.topic + "/points", (LIDAR.x, 0.0, LIDAR.height), 0.0, NEAR_COVER,
-                         "/mapping/scan")]
+                         "/mapping/scan", ReturnModel(LIDAR.r10))]
         if bool(self.declare_parameter("corner_lidars", True).value):
             for c in CORNER_LIDARS:
-                near = (c.height - GROUND_Z) / math.tan(math.radians(-c.v_min_deg))  # ~1.1 m
-                self.sensors.append((c.name, c.topic + "/points", (c.x(p), 0.0, c.height), c.yaw, near,
-                                     f"/mapping/scan_{c.name}"))
+                near = (c.height - GROUND_Z) / math.tan(math.radians(-c.v_min_deg))  # ~0.3 m
+                self.sensors.append((c.name, c.topic + "/points", (c.x(p), c.y(p), c.height), c.yaw, near,
+                                     f"/mapping/scan_{c.name}", ReturnModel(c.r10)))
         self.res = float(gp("resolution").value)
         x0, y0, x1, y1 = self.truth.bounds
         m = float(gp("margin").value)
@@ -131,13 +138,15 @@ class LidarMapper(Node):
         self.pub_cloud = self.create_publisher(PointCloud2, "/mapping/cloud", latched)
         self.create_subscription(Odometry, "/ego/odom", self._on_odom, 50)
         self.scans_per_sensor = {}
-        for name, topic, mount, yaw, near, scan_topic in self.sensors:
+        for name, topic, mount, yaw, near, scan_topic, model in self.sensors:
             pub = self.create_publisher(PointCloud2, scan_topic, 5)
             self.scans_per_sensor[name] = 0
             self.create_subscription(
                 PointCloud2, topic,
-                lambda msg, n=name, m=mount, y=yaw, r=near, pb=pub: self._on_cloud(msg, n, m, y, r, pb), 3)
-        self.get_logger().info(f"mapping {self.nx}x{self.ny} cells @ {self.res} m -> {self.out}")
+                lambda msg, n=name, m=mount, y=yaw, r=near, pb=pub, md=model: self._on_cloud(msg, n, m, y, r, pb, md),
+                3)
+        self.get_logger().info(f"mapping {self.nx}x{self.ny} cells @ {self.res} m -> {self.out} "
+                               f"(lidar model: {self.lidar_model}, {len(self.sensors)} sensors)")
 
     # ------------------------------------------------------------------ inputs
     def _on_odom(self, msg: Odometry) -> None:
@@ -155,14 +164,24 @@ class LidarMapper(Node):
         best = min(self.odom, key=lambda o: abs(o[0] - t))
         return best if abs(best[0] - t) < 0.2 else None
 
-    def _on_cloud(self, msg: PointCloud2, name: str, mount, mount_yaw: float, near_cover: float, pub) -> None:
+    def _on_cloud(self, msg: PointCloud2, name: str, mount, mount_yaw: float, near_cover: float, pub,
+                  model: ReturnModel | None = None) -> None:
         t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         pose = self._pose_at(t)
         if pose is None:
             return
         t0 = time.perf_counter()
-        pts = pc2.read_points_numpy(msg, field_names=("x", "y", "z"), skip_nans=True).astype(np.float32)
-        pts = pts[np.isfinite(pts).all(axis=1)]
+        fields = ("x", "y", "z", "intensity") if any(f.name == "intensity" for f in msg.fields) else ("x", "y", "z")
+        raw = pc2.read_points_numpy(msg, field_names=fields, skip_nans=False).astype(np.float32)
+        finite = np.isfinite(raw[:, :3]).all(axis=1)
+        if self.lidar_model == "realistic" and model is not None:
+            h, w = (msg.height, msg.width) if msg.height > 1 else (1, len(raw))
+            inten = raw[:, 3] if raw.shape[1] > 3 else np.zeros(len(raw), np.float32)
+            keep = keep_mask(raw[:, :3].reshape(h, w, 3), inten.reshape(h, w), model, self.rng).ravel()
+            self.returns_kept["in"] += int(finite.sum())
+            self.returns_kept["kept"] += int(keep.sum())
+            finite &= keep
+        pts = raw[finite, :3]
         # sensor -> vehicle frame (rear axle origin)
         mx, my, mz = mount
         cm, sm = math.cos(mount_yaw), math.sin(mount_yaw)
@@ -355,6 +374,9 @@ class LidarMapper(Node):
         return {
             "scenario": self.scenario, "scans": self.n_scans, "free_max_z": self.free_max_z,
             "sticky_hits": self.sticky, "free_rule": self.free_rule, "scans_per_sensor": dict(self.scans_per_sensor),
+            "lidar_model": self.lidar_model,
+            "returns_kept": round(self.returns_kept["kept"] / max(self.returns_kept["in"], 1), 4)
+            if self.lidar_model == "realistic" else 1.0,
             "coverage_workspace": round(float((observed & inside).sum() / inside.sum()), 3),
             # share of the truly free workspace that the map marks free (what a planner could use)
             "free_found": round(float((free & truly_free).sum() / max(truly_free.sum(), 1)), 3),
