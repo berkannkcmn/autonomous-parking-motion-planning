@@ -22,6 +22,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 from parking_gz.common import GZ_GEOMETRY, GzVehicleGeometry, add_repo_to_path
@@ -265,16 +266,52 @@ def lidar_sensor(params, r: float) -> str:
         </sensor>"""
 
 
-def corner_lidars(params, r: float) -> str:
-    """Corner lidars (common.CORNER_LIDARS) + their small housings. Each sensor sits at a corner
-    of the body's bounding box, just outside the (rounded) visual body and in front of its
-    housing (gpu_lidar renders visuals: a sensor inside a visual would be blind)."""
+_MOUNT_CACHE: dict = {}
+
+
+def corner_mounts(params, variant: str = EGO_VARIANT, band: tuple[float, float] = (0.40, 0.70)
+                  ) -> dict[str, tuple[float, float]]:
+    """Corner lidar positions ON the ego body (vehicle frame: rear axle on the ground).
+
+    For each sensor the outermost point of the Prius body (as ego_vehicle places and scales the
+    mesh) in its viewing direction, from the body's centre, among the mesh vertices at bumper
+    height (``band`` around the sensor height): the bumper corner. The sensor sits 2 cm outside
+    it (gpu_lidar renders visuals: inside the body it would be blind), its housing touches the
+    body. Shared with lidar_mapper (extrinsics)."""
     from parking_gz.common import CORNER_LIDARS
+    key = (round(params.wheelbase, 4), round(params.center_offset, 4), variant)
+    if key in _MOUNT_CACHE:
+        return _MOUNT_CACHE[key]
+    cat, assets = _catalog()
+    mesh = assets / cat[variant]["mesh"]
+    pts = np.array([list(map(float, ln.split()[1:4])) for ln in mesh.open(errors="ignore")
+                    if ln.startswith("v ")]) * 0.01
+    k = params.wheelbase / (PRIUS_REAR_AXLE_Y - PRIUS_FRONT_AXLE_Y)
+    vx = PRIUS_REAR_AXLE_Y * k - pts[:, 1] * k  # mesh y (scaled by k) -> car x, see ego_vehicle
+    vy = pts[:, 0]
+    vz = GZ_GEOMETRY.wheel_radius - PRIUS_WHEEL_Z + pts[:, 2]  # above the ground
+    sel = (vz > band[0]) & (vz < band[1])
+    vx, vy = vx[sel], vy[sel]
+    out = {}
+    for S in CORNER_LIDARS:
+        dx, dy = math.cos(S.yaw), math.sin(S.yaw)
+        i = int(np.argmax((vx - params.center_offset) * dx + vy * dy))
+        out[S.name] = (float(vx[i] + 0.02 * dx), float(vy[i] + 0.02 * dy))
+    _MOUNT_CACHE[key] = out
+    return out
+
+
+def corner_lidars(params, r: float) -> str:
+    """Corner lidars (common.CORNER_LIDARS) + their small housings, on the bumper corners of the
+    body (corner_mounts): the housing is fixed to the body, the sensor 2 cm in front of it
+    (gpu_lidar renders visuals: a sensor inside a visual would be blind)."""
+    from parking_gz.common import CORNER_LIDARS
+    mounts = corner_mounts(params)
     out = []
     for S in CORNER_LIDARS:
-        x, y, yaw = S.x(params), S.y(params), S.yaw
+        (x, y), yaw = mounts[S.name], S.yaw
         half = math.radians(S.h_fov_deg) / 2
-        hx, hy = x - 0.06 * math.cos(yaw), y - 0.06 * math.sin(yaw)  # housing: behind the sensor
+        hx, hy = x - 0.045 * math.cos(yaw), y - 0.045 * math.sin(yaw)  # housing: behind, into the body
         out.append(f"""
         <sensor name="lidar_{S.name}" type="gpu_lidar">
           <pose>{_f(x, y, S.height - r, 0, 0, yaw)}</pose>
@@ -291,7 +328,7 @@ def corner_lidars(params, r: float) -> str:
             <noise><type>gaussian</type><mean>0</mean><stddev>{S.noise_std}</stddev></noise>
           </lidar>
         </sensor>""")
-        out.append(_box_visual(f"lidar_{S.name}_housing", (hx, hy, S.height - r, 0, 0, yaw), (0.07, 0.09, 0.08),
+        out.append(_box_visual(f"lidar_{S.name}_housing", (hx, hy, S.height - r, 0, 0, yaw), (0.05, 0.09, 0.08),
                                (0.06, 0.06, 0.07)))
     return "".join(out)
 

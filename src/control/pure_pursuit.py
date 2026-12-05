@@ -21,7 +21,9 @@ How it works:
       (< 1 m) use a longer lookahead; short S-curves keep the base lookahead.
     * Speed: trapezoidal profile limited by ``target_speed`` (<= ``params.max_speed``),
       ``params.max_accel`` and a stopping profile ``sqrt(2 a d)`` towards the segment
-      end. A creep speed prevents stalling just before the end.
+      end. A creep speed prevents stalling just before the end. Speed zones: on straight
+      stretches (next ``cruise_preview`` m straight) up to ``cruise_speed`` (1.5 m/s), so the
+      approach does not crawl; manoeuvres stay at ``target_speed``.
     * Gear change: when the segment end is reached the vehicle has stopped (v = 0);
       the next segment starts only after the wheels are turned to the new steering
       angle at ``params.max_steer_rate`` (steering at standstill).
@@ -81,6 +83,17 @@ class PurePursuitConfig:
     # 0.99 m, full right then full left lock -> 3.7 deg final heading error). S-curves
     # keep the base lookahead. True restores the old rule (any short segment).
     short_lookahead_on_s_curves: bool = False
+    # Speed zones: 0.5 m/s is right for the manoeuvre (tight arcs, cusps), but crawls along the
+    # straight approach (25 m = 50 s). Where the next cruise_preview metres of the segment are
+    # straight (|reference curvature| <= cruise_max_curvature, radius >= 20 m), the speed may
+    # rise to cruise_speed (clipped to params.max_speed); the stopping profile and the
+    # steering-rate cap still slow it down for the segment end and coming curves. Above
+    # target_speed the lookahead grows by lookahead_speed_gain s per m/s (manoeuvres keep the
+    # tuned 0.5 m). cruise_speed = target_speed disables the zones.
+    cruise_speed: float = 1.5  # [m/s]
+    cruise_max_curvature: float = 0.05  # [1/m]
+    cruise_preview: float = 4.0  # [m]
+    lookahead_speed_gain: float = 0.5  # [s]
 
 
 class PurePursuitController:
@@ -171,7 +184,8 @@ class PurePursuitController:
             return 0.0, self._steer
 
         # steering towards the lookahead point
-        ld = cfg.lookahead_base + cfg.lookahead_gain * abs(self._v)
+        ld = (cfg.lookahead_base + cfg.lookahead_gain * abs(self._v)
+              + cfg.lookahead_speed_gain * max(abs(self._v) - cfg.target_speed, 0.0))
         if self._cumlen[self._seg][-1] < cfg.short_segment and (
                 cfg.short_lookahead_on_s_curves or not self._s_curve[self._seg]):
             ld = max(ld, cfg.short_lookahead)
@@ -194,7 +208,7 @@ class PurePursuitController:
             return 0.0, steer
 
         # speed profile
-        v_max = min(cfg.target_speed, p.max_speed)
+        v_max = min(cfg.cruise_speed if self._straight_ahead() else cfg.target_speed, p.max_speed)
         v_stop = math.sqrt(2.0 * p.max_accel * max(remaining - cfg.end_tolerance, 0.0))
         v_des = max(min(v_max, v_stop, self._steer_rate_speed(steer)), cfg.creep_speed)
         speed = abs(self._v)
@@ -203,6 +217,17 @@ class PurePursuitController:
         speed = min(speed, max(remaining, 0.0) / dt) if arc_left < 1.0 else speed
         self._v = d * speed
         return self._v, steer
+
+    def _straight_ahead(self) -> bool:
+        """Is the next ``cruise_preview`` m of the active segment straight (speed zones)?"""
+        cfg = self.config
+        if cfg.cruise_speed <= cfg.target_speed:
+            return False
+        cum = self._cumlen[self._seg]
+        ahead = cum[self._idx:] - cum[self._idx]
+        n = max(int(np.searchsorted(ahead, cfg.cruise_preview, side="right")), 1)
+        thr = math.atan(self.params.wheelbase * cfg.cruise_max_curvature)
+        return bool(np.all(np.abs(self._steer_ref[self._seg][self._idx:self._idx + n]) <= thr))
 
     def _steer_rate_speed(self, steer: float) -> float:
         """Speed cap from the steering changes required within ``steer_preview`` m."""

@@ -210,8 +210,12 @@ class ParkingNode(Node):
         pts = pts[np.hypot(pts[:, 0] - state[0], pts[:, 1] - state[1]) < 8.0]
         if len(pts) == 0:
             return False
+        # at least ESTOP_LOOKAHEAD, more at speed: braking distance (max_accel) + 0.4 s of reaction
+        # (map / scan latency) + 0.5 m (1.5 m/s on the straight approach -> 2.2 m)
+        v = abs(self.controller.current_speed)
+        look = max(self.ESTOP_LOOKAHEAD, v * v / (2 * self.params.max_accel) + 0.4 * v + 0.5)
         ahead, s, i = [], 0.0, self.ref_idx
-        while i + 1 < len(self.ref) and s < self.ESTOP_LOOKAHEAD:
+        while i + 1 < len(self.ref) and s < look:
             s += math.hypot(self.ref[i + 1][0] - self.ref[i][0], self.ref[i + 1][1] - self.ref[i][1])
             i += 1
             if i % 2 == 0:

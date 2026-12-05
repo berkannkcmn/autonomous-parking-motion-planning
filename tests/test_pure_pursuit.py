@@ -55,6 +55,23 @@ def lateral_error(states, ref):
     return max(min(math.hypot(s[0] - p[0], s[1] - p[1]) for p in ref) for s in states)
 
 
+# ---------------------------------------------------------------- speed zones
+def test_speed_zones_cruise_on_straights_only():
+    """A long straight is driven at up to cruise_speed (1.5 m/s) and still stops at its end;
+    a full-lock arc stays at target_speed; cruise_speed = target_speed restores 0.5 m/s."""
+    ref = straight(0.0, 20.0, 1)
+    states, cmds, crashed = drive(ref)
+    assert not crashed and max(v for v, _ in cmds) > 1.4
+    assert math.hypot(states[-1][0] - 20.0, states[-1][1]) < 0.1  # stopped at the end
+    slow_states, slow_cmds, _ = drive(ref, cfg=PurePursuitConfig(cruise_speed=0.5))
+    assert max(v for v, _ in slow_cmds) <= 0.5 + 1e-9
+    assert len(states) < 0.6 * len(slow_states)  # the approach takes far less time
+    k = P.max_curvature
+    arc = [(math.sin(k * s) / k, (1 - math.cos(k * s)) / k, k * s, 1) for s in np.arange(0.0, 6.0, 0.1)]
+    _, arc_cmds, _ = drive(arc)
+    assert max(v for v, _ in arc_cmds) <= 0.5 + 1e-9
+
+
 # ---------------------------------------------------------------- segments
 def test_split_segments_shares_the_cusp():
     path = straight(0.0, 1.0, 1) + [(1.0 - 0.1 * i, 0.0, 0.0, -1) for i in range(1, 6)]

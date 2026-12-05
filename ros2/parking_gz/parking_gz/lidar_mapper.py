@@ -121,9 +121,11 @@ class LidarMapper(Node):
         self.sensors = [("roof", LIDAR.topic + "/points", (LIDAR.x, 0.0, LIDAR.height), 0.0, NEAR_COVER,
                          "/mapping/scan", ReturnModel(LIDAR.r10))]
         if bool(self.declare_parameter("corner_lidars", True).value):
+            from parking_gz.world_gen import corner_mounts  # the sensors sit on the body's bumper corners
+            mounts = corner_mounts(p)
             for c in CORNER_LIDARS:
                 near = (c.height - LOW_OBSTACLE_Z) / math.tan(math.radians(-c.v_min_deg))  # ~0.45 m
-                self.sensors.append((c.name, c.topic + "/points", (c.x(p), c.y(p), c.height), c.yaw, near,
+                self.sensors.append((c.name, c.topic + "/points", (*mounts[c.name], c.height), c.yaw, near,
                                      f"/mapping/scan_{c.name}", ReturnModel(c.r10)))
         self.res = float(gp("resolution").value)
         x0, y0, x1, y1 = self.truth.bounds
