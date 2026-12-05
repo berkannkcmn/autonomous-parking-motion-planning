@@ -83,6 +83,22 @@ Sürüş sırasında yola kutu bırakma: ilk sürümde (harita 1 Hz, acil durdur
 ~1.5–2 s gecikiyordu; harita 5 Hz + acil durdurma ile 2 acil durdurma + yeniden planlama, çarpışmasız park.
 Temkinli politika 4/4 başarısız ("hedef dolu"): hedef park yerinin bir kısmı başlangıçtan görünmüyor ve araç
 yerinde beklerken yeni bir şey göremiyor; bunun için ayrı bir keşif davranışı gerekir.
+**Tampon LiDAR'ları:** tavan LiDAR'ı aracın ortasında (raf üstünde) dururken alt ışınları zemine ~2.9 m'de
+değiyor; tamponların hemen önü/arkası kör kalıyor. Ön ve arka tampona birer alçak sensör eklendi (0.55 m,
+200°, 8 kanal, 10 m); haritalayıcı üçünü kendi konum/yön/kör halkasıyla birleştirir, acil durdurma üçünün
+canlı taramasını kullanır. Aynı çalışmada üç hata düzeltildi: ilk plan olgunlaşmamış haritayla yapılıyordu
+(artık 1.5 s harita birikir), aracın kendi ayak izine düşen hücreler "başlangıç çarpışmada" hatası
+veriyordu, gevşetilmiş payla bulunan yol her harita güncellemesinde "kapandı" sayılıp döngüye giriyordu.
+Rastgele sahnelerde araçlar dış hatlarıyla çarpıştıktan sonra Seviye 1 ve Seviye 2 engel mesafesi aynı:
+
+| sahne | Seviye 1 | Seviye 2 (LiDAR) | önce (kutu çarpışma) |
+|---|---|---|---|
+| parallel_hard | 0.17 m | 0.17 m | 0.17 / 0.11 m |
+| rastgele açılı (503) | 0.16 m | 0.16 m | 0.20 / 0.10 m |
+| rastgele dik (505) | 0.26 m | 0.26 m | — / 0.24 m |
+
+Performans 3 LiDAR ile: RTF 1.0, kamera 106 fps.
+
 Not: Haritayı 0.2 m'ye kabalaştırmak her aracı kenar başına ≤ 0.2 m büyütüp `parallel_hard`'ın 1.3 × boy
 boşluğunu kapatıyordu; planlama haritanın kendi 0.1 m çözünürlüğünde yapılır.
 
@@ -210,8 +226,12 @@ Sahne gerçekçi görünür ama deney açısından önemli her şey senaryodan g
 - **Ego araç:** Toyota Prius Hybrid görseli. Gövde boyuna yönde 2.70/2.86 oranında küçültülür ki
   çamurluklar repo'nun aks mesafesine (L = 2.7 m) otursun; görsel gövde 4.36 m, fiziksel/çarpışma
   kutusu ise repo'daki 4.5 × 1.8 m ayak izidir.
-- **Park etmiş araçlar:** SUV, Prius, Pickup görselleri; senaryodaki araç dikdörtgenine sığacak şekilde
-  ölçeklenir. Çarpışma geometrisi senaryodaki dikdörtgendir.
+- **Park etmiş araçlar:** ekibin senaryolarında SUV, Prius, Pickup görselleri senaryodaki araç
+  dikdörtgenine sığacak şekilde ölçeklenir; çarpışma geometrisi o dikdörtgendir (deney değişmez).
+  Rastgele senaryolarda araçlar gerçek boyundadır ve **gövdenin üstten görünüş dış hattıyla**
+  çarpışır (`build_vehicles` modelin yarı yüksekliğe kadar köşe noktalarının dışbükey zarfını çıkarır;
+  aynalar hariç, 10–17 köşe, kutunun alanının %88–100'ü: ölçüler aynı, köşeler yuvarlak). Bu çokgen
+  YAML'a da `type: polygon` olarak yazılır, yani 2D simülatör, Gazebo fiziği ve LiDAR aynı şekli görür.
 - **Ortam:** paralel senaryolar iki şeritli sokak (bordür + kaldırım, orta çizgi, park yeri çizgileri),
   dik senaryolar arka duvarlı otopark (sıra boyunca park çizgileri). Lamba, ağaç, dur levhası.
   Çarpışan tek çevre öğesi y_min'deki bordür/duvar; diğer çalışma alanı sınırları boya çizgisidir.

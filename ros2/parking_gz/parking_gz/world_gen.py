@@ -157,13 +157,31 @@ def _not_red(v: dict) -> bool:
     return v["color"] != "red" and "red" not in v["id"]
 
 
+def _vehicle_collision(v: dict, mu: float = 0.8) -> str:
+    """Collision of a catalog vehicle: its top-view body outline extruded to its height
+    (rounded corners as the mesh has them); the bounding box for catalogs without outlines."""
+    if not v.get("outline"):
+        return _box_collision("col", (0, 0, v["height"] / 2, 0, 0, 0), (v["length"], v["width"], v["height"]), mu)
+    pts = "".join(f"<point>{_f(x, y)}</point>" for x, y in v["outline"])
+    return (f'<collision name="col"><geometry><polyline>{pts}<height>{_f(v["height"])}</height></polyline>'
+            f"</geometry><surface><friction><ode><mu>{mu}</mu><mu2>{mu}</mu2></ode></friction></surface>"
+            f"</collision>")
+
+
+def is_vehicle(obs: dict) -> bool:
+    """Scenario obstacle drawn as a vehicle: the repo's ``type: car`` rectangles and catalog
+    vehicles (random scenarios write those as ``type: polygon`` with the body outline)."""
+    return obs.get("type", "car") == "car" or "model" in obs
+
+
 def parked_car(i: int, obs: dict, params) -> str:
     """Static parked vehicle.
 
-    * ``model: <catalog id>`` (random scenarios): the real vehicle at its real size; the YAML
-      length/width are the catalog's, so collision box == what the 2D simulator sees.
+    * ``model: <catalog id>`` (random scenarios): the real vehicle at its real size; it
+      collides with its body outline, which the YAML also holds (``points``), so collision
+      shape == what the 2D simulator sees == what the lidar sees.
     * no model (the repo's scenarios): a catalog car stretched into the scenario rectangle,
-      so the experiment stays exactly the one the team defined.
+      colliding as that rectangle, so the experiment stays exactly the one the team defined.
     """
     cat, assets = _catalog()
     cx, cy, yaw_deg = obs["center"]
@@ -172,15 +190,16 @@ def parked_car(i: int, obs: dict, params) -> str:
     if obs.get("model") in cat:
         v = cat[obs["model"]]
         visual = _vehicle_visual("body", v, assets)
-        height = v["height"]
+        collision = _vehicle_collision(v) if obs.get("type") == "polygon" else \
+            _box_collision("col", (0, 0, v["height"] / 2, 0, 0, 0), (length, width, v["height"]))
     else:
         v = cat[LEGACY_CARS[i % len(LEGACY_CARS)]]
         visual = _vehicle_visual("body", v, assets, fit=(length - 0.05, width))
-        height = 1.5
+        collision = _box_collision("col", (0, 0, 0.75, 0, 0, 0), (length, width, 1.5))
     return f"""
     <model name="parked_car_{i}"><static>true</static><pose>{_f(float(cx), float(cy), 0, 0, 0, math.radians(float(yaw_deg)))}</pose>
       <link name="link">
-        {_box_collision("col", (0, 0, height / 2, 0, 0, 0), (length, width, height))}
+        {collision}
         {visual}
       </link>
     </model>"""
@@ -191,7 +210,7 @@ def decor_vehicle(name: str, v: dict, assets: Path, x: float, y: float, yaw: flo
     return f"""
     <model name="{name}"><static>true</static><pose>{_f(x, y, 0, 0, 0, yaw)}</pose>
       <link name="link">
-        {_box_collision("col", (0, 0, v["height"] / 2, 0, 0, 0), (v["length"], v["width"], v["height"]))}
+        {_vehicle_collision(v)}
         {_vehicle_visual("body", v, assets)}
       </link>
     </model>"""
@@ -638,7 +657,7 @@ def scenery(cfg: dict, bounds, kind: str, theme: dict | None = None) -> str:
                                float(spot["width"]), yellow, 0.14))
         if street:  # slots of the parked cars, same size as the target slot
             for i, obs in enumerate(cfg.get("obstacles", [])):
-                if obs.get("type", "car") == "car":
+                if is_vehicle(obs):
                     ocx, ocy, oyaw = obs["center"]
                     slot_len = max(float(spot["length"]) * 0.95, 5.0)
                     if "model" in obs:  # real-size vehicles: the slot fits the vehicle
@@ -794,7 +813,7 @@ def build_world(scenario: str, repo: str | None = None, lidar: bool = False) -> 
 
     models = []
     for i, obs in enumerate(cfg.get("obstacles", [])):
-        if obs.get("type", "car") == "car":
+        if is_vehicle(obs):
             models.append(parked_car(i, obs, p))
         else:
             models.append(polygon_obstacle(i, obs["points"]))

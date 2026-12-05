@@ -106,6 +106,7 @@ def test_random_scenario_schema(kind, tmp_path):
     assert not env.is_collision(env.start)
     assert not env.is_collision(env.goal)
     assert all("model" in o for o in cfg["obstacles"] if o.get("type", "car") == "car")
+    assert all(o["type"] == "polygon" and len(o["points"]) >= 4 for o in cfg["obstacles"] if "model" in o)
     if kind != "parallel":
         assert cfg["goal_mode"] == "auto"
 
@@ -133,3 +134,33 @@ def test_world_obstacles_match_yaml(tmp_path):
         tf = Tf(_rot_rpy(r, p, yaw), np.array([x, y, z]))
         poly = project(shapes[f"parked_car_{i}"][0], tf, (0.05, 2.0))
         assert poly.symmetric_difference(rect).area < 1e-3
+
+
+def test_vehicle_outlines_match_world(tmp_path):
+    """Random scenarios: each catalog vehicle is a body-outline polygon in the YAML, and the
+    world's collision (parsed from the SDF) is that same polygon; it fits inside the catalog
+    bounding box but is not the box (rounded corners)."""
+    pytest.importorskip("gz.transport13")
+    cat = {v["id"]: v for v in _catalog_or_skip()[0]}
+    if not all(v.get("outline") for v in cat.values()):
+        pytest.skip("catalog without outlines: re-run `ros2 run parking_gz build_vehicles`")
+    from shapely.geometry import Polygon, box
+    from parking_gz.random_scenario import generate
+    from parking_gz.world_gen import build_world
+    from parking_gz.world_obstacles import static_truth_polygons
+
+    out = tmp_path / "a.yaml"
+    cfg = generate("angled", 3, out, require_feasible=False, log=lambda *_: None)
+    world = tmp_path / "w.sdf"
+    world.write_text(build_world(str(out)))
+    truth = dict(static_truth_polygons(world))
+    cars = [(i, o) for i, o in enumerate(cfg["obstacles"]) if "model" in o]
+    assert cars
+    for i, o in cars:
+        assert o["type"] == "polygon"
+        yaml_poly = Polygon(o["points"])
+        assert yaml_poly.symmetric_difference(truth[f"parked_car_{i}#0"]).area < 0.01
+        v = cat[o["model"]]
+        ol = Polygon(v["outline"])
+        bb = box(-v["length"] / 2 - 0.02, -v["width_mirrors"] / 2 - 0.02, v["length"] / 2 + 0.02, v["width_mirrors"] / 2 + 0.02)
+        assert bb.contains(ol) and ol.area < 0.99 * v["length"] * v["width"] + 0.05

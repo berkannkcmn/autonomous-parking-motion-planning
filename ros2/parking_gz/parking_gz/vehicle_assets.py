@@ -8,8 +8,9 @@ colour variants, measures the real size, and writes ``assets/vehicles/catalog.js
 
 Catalog entry (per variant): mesh (relative to assets/), the visual transform that puts the
 car with its front along +x, centred on the origin with the wheels on z = 0 (``scale``,
-``yaw``, ``offset``), and the real ``length`` / ``width`` / ``height`` [m] used as the
-collision box -- so the planner sees each car at its true size.
+``yaw``, ``offset``), the real ``length`` / ``width`` / ``height`` [m] and the top-view
+``outline`` of the body (polygon, catalog frame) used as the collision shape -- so the
+planner, the physics and the lidar all see the same car (rounded corners, not a box).
 
     ros2 run parking_gz build_vehicles            # needs the models in ~/.gz/fuel (gz fuel download)
 """
@@ -116,6 +117,18 @@ def _dae_points(path: Path) -> np.ndarray:
     return np.vstack(pts)
 
 
+def _outline(xy: np.ndarray, zs: np.ndarray, z0: float, z1: float, shift: tuple[float, float],
+             tol: float = 0.01) -> list[list[float]]:
+    """Top-view outline of the body: convex hull of the mesh vertices up to half the height
+    (bumpers, wings, doors; the mirrors sit higher and are left out, as for ``width``),
+    simplified to ``tol`` [m], in the catalog frame (centred, front along +x)."""
+    from shapely.geometry import MultiPoint
+    band = (zs > z0 + 0.02 * (z1 - z0)) & (zs < z0 + 0.50 * (z1 - z0))
+    pts = xy[band] if band.sum() > 20 else xy
+    hull = MultiPoint((pts + np.asarray(shift)).tolist()).convex_hull.simplify(tol)
+    return [[round(float(x), 3), round(float(y), 3)] for x, y in list(hull.exterior.coords)[:-1]]
+
+
 def _copy_model(src: Source, model_id: str, variant_dir: Path, color: str | None, pool: dict[str, Path]) -> Path:
     """Copy mesh + textures into ``variant_dir`` (flat), fix references, tint the body.
 
@@ -175,6 +188,7 @@ def build(out: Path = PKG_ASSETS) -> list[dict]:
         zs = pts[:, 2]
         band = (zs > z0 + 0.25 * (z1 - z0)) & (zs < z0 + 0.50 * (z1 - z0))
         body_w = float(xy[band, 1].max() - xy[band, 1].min()) if band.sum() > 20 else float(y1 - y0)
+        outline = _outline(xy, zs, z0, z1, (-(x0 + x1) / 2, -(y0 + y1) / 2))
         for color in src.colors:
             vid = model_id + (f"_{color}" if color else "")
             dst = _copy_model(src, model_id, vdir / vid, color, pool)
@@ -184,11 +198,12 @@ def build(out: Path = PKG_ASSETS) -> list[dict]:
                 "offset": [round(-(x0 + x1) / 2, 4), round(-(y0 + y1) / 2, 4), round(-z0, 4)],
                 "length": round(float(x1 - x0), 3), "width": round(body_w, 3),
                 "width_mirrors": round(float(y1 - y0), 3), "center_y": round(float(-(y0 + y1) / 2), 4),
-                "height": round(float(z1 - z0), 3), "license": src.license,
+                "height": round(float(z1 - z0), 3), "outline": outline, "license": src.license,
                 "source": f"https://fuel.gazebosim.org/1.0/OpenRobotics/models/{src.fuel_dir}",
             })
             print(f"{vid:22s} {catalog[-1]['length']:5.2f} x {catalog[-1]['width']:4.2f} "
-                  f"(mirrors {catalog[-1]['width_mirrors']:4.2f}) x {catalog[-1]['height']:4.2f} m  {src.category}")
+                  f"(mirrors {catalog[-1]['width_mirrors']:4.2f}) x {catalog[-1]['height']:4.2f} m  {src.category}"
+                  f"  outline {len(outline)} pts")
     (vdir / "catalog.json").write_text(json.dumps(catalog, indent=1))
     print(f"{len(catalog)} variants -> {vdir}")
     return catalog
