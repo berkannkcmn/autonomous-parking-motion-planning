@@ -9,7 +9,8 @@ from src.environment.scenario_builder import random_start
 from src.metrics.metrics import final_errors
 from src.optimization.smoothing import smooth_path
 from src.environment.parking_env import ParkingEnv
-from src.planners.coarse_to_fine import CoarseToFinePlanner
+from src.planners.coarse_to_fine import CoarseToFineConfig, CoarseToFinePlanner
+from src.planners.hybrid_astar import HybridAStarConfig
 from src.planners.reeds_shepp import reeds_shepp_path
 from src.planners.replanning import ReplanningExecutor, load_dynamic_scenario
 from src.vehicle.bicycle_model import step
@@ -17,6 +18,14 @@ from src.vehicle.params import DEFAULT_PARAMS
 
 P = DEFAULT_PARAMS
 DT = 0.1
+
+
+def full_lock_planner() -> CoarseToFinePlanner:
+    """The planner these regression cases were found with: paths at full steering lock
+    (curvature_scale 1.0, the default before 0.95) -- the hardest case for the controller."""
+    return CoarseToFinePlanner(CoarseToFineConfig(fine=HybridAStarConfig(curvature_scale=1.0)))
+
+
 SCENARIOS = [f"{t}_{d}" for t in ("parallel", "perpendicular") for d in ("easy", "medium", "hard")]
 
 
@@ -140,7 +149,7 @@ HARD_STARTS = [
 
 def drive_from(name, start, cfg=None):
     env = ParkingEnv.from_scenario(name)
-    ref = CoarseToFinePlanner().plan(start, env.goal, env)
+    ref = full_lock_planner().plan(start, env.goal, env)
     assert ref is not None
     states, _, crashed = drive(ref, start=start, env=env, cfg=cfg)
     end, g = states[-1], env.goal
@@ -174,7 +183,7 @@ def goal_shift_seed_18(cfg):
     env, events = load_dynamic_scenario("dynamic/parallel_goal_shift")
     env.start = random_start(env, np.random.default_rng(18))
     ctrl = PurePursuitController(cfg, env.params)
-    res = ReplanningExecutor(CoarseToFinePlanner(), ctrl, smoother=smooth_path).run(env, events)
+    res = ReplanningExecutor(full_lock_planner(), ctrl, smoother=smooth_path).run(env, events)
     _, yaw_err = final_errors(res.driven[-1][:3], res.final_goal)
     return res, yaw_err
 

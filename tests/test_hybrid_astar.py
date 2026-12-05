@@ -108,8 +108,10 @@ def test_returns_none_for_colliding_goal():
 def test_clearance_cost_keeps_paths_away_from_obstacles():
     env = ParkingEnv.from_scenario("parallel_easy")
     env.safety_margin = 0.0  # isolate the soft cost from the hard margin
-    without = HybridAStarPlanner(HybridAStarConfig(clearance_cost=0.0)).plan(env.start, env.goal, env)
-    with_cost = HybridAStarPlanner().plan(env.start, env.goal, env)  # default: clearance cost on
+    # full-lock planning: at curvature_scale 0.95 this start's path does not hug the car anyway
+    without = HybridAStarPlanner(HybridAStarConfig(clearance_cost=0.0, curvature_scale=1.0)).plan(
+        env.start, env.goal, env)
+    with_cost = HybridAStarPlanner(HybridAStarConfig(curvature_scale=1.0)).plan(env.start, env.goal, env)
     clr = lambda p: min(env.min_clearance(q[:3]) for q in p)  # noqa: E731
     assert clr(without) < 0.05  # hugs the parked car without the term
     assert clr(with_cost) > 0.2
@@ -124,3 +126,22 @@ def test_clearance_penalty_rate():
     assert planner._clearance_penalty_rate(0.4) == 0.0
     assert planner._clearance_penalty_rate(1.0) == 0.0
     assert HybridAStarPlanner(HybridAStarConfig(clearance_cost=0.0))._clearance_penalty_rate(0.0) == 0.0
+
+
+def test_curvature_scale_leaves_steering_reserve():
+    """Paths are planned at curvature_scale x the vehicle limit (default 0.95), so the
+    tracking controller keeps some steering authority; 1.0 restores full-lock planning."""
+    env = ParkingEnv.from_scenario("parallel_easy")
+
+    def peak(path):
+        return max(angle_diff(a[2], b[2]) / math.hypot(b[0] - a[0], b[1] - a[1])
+                   for a, b in zip(path, path[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-6)
+
+    path = HybridAStarPlanner().plan(env.start, env.goal, env)
+    assert path is not None
+    assert HybridAStarConfig().curvature_scale == pytest.approx(0.95)
+    assert peak(path) <= 0.95 * K * 1.01
+    full = HybridAStarPlanner(HybridAStarConfig(curvature_scale=1.0)).plan(env.start, env.goal, env)
+    assert full is not None and peak(full) > 0.97 * K
+    with pytest.raises(ValueError):
+        HybridAStarPlanner(HybridAStarConfig(curvature_scale=1.2))

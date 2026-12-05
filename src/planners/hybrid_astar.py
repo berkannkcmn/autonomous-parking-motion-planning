@@ -95,6 +95,16 @@ class HybridAStarConfig:
     # 21-27 cm at ~ +20 % planning time; see docs/basarisizlik_analizi.md.
     clearance_cost: float = 20.0
     clearance_safe_dist: float = 0.3  # [m]
+    # Plan with curvature_scale * the vehicle's max curvature (primitives, RS expansion and
+    # heuristic), as RRT* does: a path at full lock leaves the tracking controller no
+    # steering authority, so a small heading error at a cusp cannot be corrected on the
+    # following full-lock arc. Seen in Gazebo: a path re-planned from a stop, reverse
+    # full-lock arc into a stall after a cusp with a 2-5 deg heading error -> 0.29 m off
+    # the path (also in the 2D simulator), collision. 6 scenarios x 10 random starts, c2f +
+    # smoothing + Pure Pursuit (2D): 1.0 -> 60/60, max deviation 0.093 m; 0.95 -> 60/60,
+    # 0.052 m, paths 1-5 % longer, same gear changes, the Gazebo case parks; 0.9 -> 60/60,
+    # 0.052 m, but more gear changes in the tight scenarios (parallel_hard 3.4 -> 4.9).
+    curvature_scale: float = 0.95
     max_iterations: int = 50_000
     time_limit_s: float | None = 30.0
 
@@ -183,10 +193,14 @@ class HybridAStarPlanner:
         cfg = self.config
         if cfg.n_steer < 1:
             raise ValueError("n_steer must be >= 1")
+        if not 0.0 < cfg.curvature_scale <= 1.0:
+            raise ValueError("curvature_scale must be in (0, 1]")
+        self._kappa = cfg.curvature_scale * params.max_curvature  # planning curvature [1/m]
+        self._steer_max = math.atan(params.wheelbase * self._kappa)  # planning steering limit [rad]
         if cfg.n_steer == 1:
             steers = [0.0]
         else:
-            steers = list(np.linspace(-params.max_steer, params.max_steer, cfg.n_steer))
+            steers = list(np.linspace(-self._steer_max, self._steer_max, cfg.n_steer))
         self._primitives = [(float(s), d) for d in (1, -1) for s in steers]
         self._penalised_dir = -1
 
@@ -225,8 +239,8 @@ class HybridAStarPlanner:
     def _rs_candidate_cost(self, rs: RSPath, parent: _Node) -> float:
         """Cost of an RS candidate with the same terms as the primitives (no sampling)."""
         cfg = self.config
-        radius = 1.0 / self.params.max_curvature
-        max_steer = self.params.max_steer
+        radius = 1.0 / self._kappa
+        max_steer = self._steer_max
         steer_of = {"L": max_steer, "S": 0.0, "R": -max_steer}
         cost = 0.0
         prev_dir = parent.direction
@@ -269,7 +283,7 @@ class HybridAStarPlanner:
         bound); once that bound exceeds the best full cost found, the rest is skipped.
         """
         cfg = self.config
-        cands = all_reeds_shepp_paths(node.pose, goal, self.params.max_curvature)
+        cands = all_reeds_shepp_paths(node.pose, goal, self._kappa)
         scored = sorted(
             ((self._rs_candidate_cost(rs, node), rs) for rs in cands[: cfg.analytic_max_candidates]),
             key=lambda item: item[0],
@@ -279,7 +293,7 @@ class HybridAStarPlanner:
             limit = min(budget, node.g + best[0]) if best is not None else budget
             if node.g + cost >= limit:
                 break
-            path = sample_rs_path(rs, node.pose, self.params.max_curvature, cfg.motion_resolution)
+            path = sample_rs_path(rs, node.pose, self._kappa, cfg.motion_resolution)
             if not env.is_path_collision_free(path):
                 continue
             full = cost + self._path_clearance_penalty(path, env)
@@ -345,7 +359,7 @@ class HybridAStarPlanner:
             stats.failure_reason = reason
             return path
 
-        kappa = self.params.max_curvature
+        kappa = self._kappa
         h2d = _GridHeuristic(env, goal, cfg.xy_resolution, inflation=self.params.width / 2.0)
 
         def heuristic(pose: State, direction: int = 0, steer: float = 0.0) -> float:

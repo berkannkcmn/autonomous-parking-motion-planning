@@ -34,12 +34,16 @@ RESULT_RE = re.compile(
 PLAN_RE = re.compile(r"\[initial\] \S+: path in (?P<ms>\d+) ms, length (?P<len>[\d.]+) m(?:.*?chose (?P<choice>[\w -]+?) \()?")
 
 
-def run_gazebo(yaml_path: Path, planner: str, timeout: float, give_up: float, log_dir: Path) -> dict:
+def run_gazebo(yaml_path: Path, planner: str, timeout: float, give_up: float, log_dir: Path,
+               extra: list[str] | None = None, tag: str = "") -> dict:
+    """Headless Gazebo run in its own GZ partition / ROS domain (``extra``: launch arguments)."""
     env = dict(os.environ, GZ_PARTITION=f"pk_eval_{os.getpid()}_{random.randrange(10**6)}",
                ROS_DOMAIN_ID=str(100 + random.randrange(100)))
-    log_path = log_dir / f"{yaml_path.stem}.log"
+    log_path = log_dir / f"{yaml_path.stem}{'_' + tag if tag else ''}.log"
     cmd = ["ros2", "launch", "parking_gz", "park.launch.py", f"scenario:={yaml_path}", f"planner:={planner}",
-           "gui:=false", "rviz:=false", f"give_up:={give_up}"]
+           "gui:=false", "rviz:=false", f"give_up:={give_up}",
+           "isolate:=false",  # isolated HERE (env above)
+           *(extra or [])]
     t0 = time.time()
     row: dict = {"gz_status": "TIMEOUT"}
     with log_path.open("w") as log:

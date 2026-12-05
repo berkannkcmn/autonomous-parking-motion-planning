@@ -816,7 +816,7 @@ def build_world(scenario: str, repo: str | None = None, lidar: bool = False) -> 
         if is_vehicle(obs):
             models.append(parked_car(i, obs, p))
         else:
-            models.append(polygon_obstacle(i, obs["points"]))
+            models.append(polygon_obstacle(i, obs["points"], float(obs.get("height", 1.0))))
     models.append(goal_marker(env.goal, cfg))
     theme = pick_theme(cfg)
     light = LIGHTS[theme["light"]]

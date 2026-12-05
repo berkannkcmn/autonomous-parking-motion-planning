@@ -175,7 +175,7 @@ class ParkingNode(Node):
         self.last_cmd = (0.0, 0.0)
         self.replans: list[tuple[str, float, bool]] = []  # (reason, planning ms, success)
         self.plan_margin = self.task.safety_margin
-
+        self.plan_log: list = []  # (reason, start pose, margin, path) of every plan, for the trace
         self.get_logger().info(f"obstacles from: {self.source}")
         self.create_timer(self.dt, self._tick)
 
@@ -436,6 +436,7 @@ class ParkingNode(Node):
             self._publish_scene()
         self.ref, self.ref_idx, self.mode, self.t_waiting = path, 0, "driving", None
         self.plan_margin = margin  # the margin this path was planned with (see _remaining_blocked)
+        self.plan_log.append((reason, tuple(start), margin, path))
         self.controller.reset()
         relaxed = f", start margin relaxed to {margin:.2f} m" if margin < old else ""
         choice = f" | chose {best.label} ({describe(options)})" if self.goal_auto else ""
@@ -471,6 +472,30 @@ class ParkingNode(Node):
             + f" | time {now - (self.t_start or now):.1f} s (sim) | replans {n_re}, planning {plan_ms:.0f} ms total"
             + f" | obstacles: {self.source}"
             + (f" (unknown = {self.unknown_policy}, emergency stops {self.estops})" if self.source == "lidar" else ""))
+        self._save_trace(ok, env)
+
+    def _save_trace(self, ok: bool, env) -> None:
+        """Run trace for failure analysis: driven poses (sim time), every plan with the pose it
+        started from, and the obstacles of the judging world at the end.
+        -> ~/parking_gz_results/runs/<scenario>_<obstacles>_<time>.json"""
+        import json
+        from datetime import datetime
+        from pathlib import Path
+        try:
+            out = Path.home() / "parking_gz_results" / "runs"
+            out.mkdir(parents=True, exist_ok=True)
+            name = Path(str(self.task.name)).stem
+            f = out / f"{name}_{self.source}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+            f.write_text(json.dumps({
+                "scenario": str(self.task.name), "obstacles": self.source, "success": ok, "fail_reason": self.fail_reason,
+                "goal": list(self.goal), "driven": [[round(v, 4) for v in d] for d in self.driven],
+                "plans": [{"reason": r, "start": [round(v, 4) for v in s], "margin": m,
+                           "path": [[round(v, 4) for v in q] for q in path]} for r, s, m, path in self.plan_log],
+                "world": [list(map(list, p.exterior.coords)) for p in env.obstacles if hasattr(p, "exterior")],
+            }))
+            self.get_logger().info(f"trace: {f}")
+        except Exception as e:  # noqa: BLE001 -- never let the trace break the result
+            self.get_logger().warn(f"trace not saved: {e}")
 
     # ================================================================== visualisation
     def _path_msg(self, path) -> PathMsg:
@@ -557,11 +582,16 @@ def main(args=None) -> None:
     signal.signal(signal.SIGINT, _request_stop)
     signal.signal(signal.SIGTERM, _request_stop)
     node = ParkingNode()
+    code = 0
     try:
         while rclpy.ok() and not stop["flag"]:
             rclpy.spin_once(node, timeout_sec=0.1)
     except ExternalShutdownException:
         pass
+    except Exception:  # noqa: BLE001 -- os._exit below would otherwise swallow the traceback
+        import traceback
+        traceback.print_exc()
+        code = 1
     finally:
         node.close()
         node.destroy_node()
@@ -569,7 +599,7 @@ def main(args=None) -> None:
         # gz-transport keeps background threads alive; do not hang on interpreter exit
         sys.stdout.flush()
         sys.stderr.flush()
-        os._exit(0)
+        os._exit(code)
 
 
 if __name__ == "__main__":

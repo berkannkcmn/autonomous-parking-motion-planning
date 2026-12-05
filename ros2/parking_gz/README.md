@@ -99,6 +99,22 @@ Rastgele sahnelerde araçlar dış hatlarıyla çarpıştıktan sonra Seviye 1 v
 
 Performans 3 LiDAR ile: RTF 1.0, kamera 106 fps.
 
+**Planlayıcı eğrilik payı (repo değişikliği):** Gazebo'da durup yeniden planlanan bir yolda araç, vites
+değişiminden sonraki tam kilit geri yayda plandan 0.29 m saptı ve park etmiş araca sürttü; aynı plan repo'nun
+2D simülatöründe de aynı şekilde sapıyor. Neden: Hybrid A* yolları aracın en dar dönüşüyle (eğrilik sınırının
+%100'ü) çiziyordu; 2–5°'lik bir açı hatasını düzeltecek direksiyon payı kalmıyordu (RRT* aynı nedenle 0.9
+kullanıyor). `HybridAStarConfig.curvature_scale` eklendi, varsayılan 0.95. 2D, 6 senaryo × 10 rastgele başlangıç:
+1.0 → 60/60, en büyük sapma 9.3 cm; 0.95 → 60/60, 5.2 cm, yollar %1–5 uzun, vites sayısı aynı; Gazebo'daki
+durum çarpışmadan park ediyor. Gazebo regresyonu (6 sahne Seviye 1, 4 sahne LiDAR, 2 kutu testi) 12/12.
+
+**İz kaydı:** her koşunun sonunda sürülen pozlar, bütün planlar (başlangıç pozu ve pay ile) ve değerlendirme
+dünyası `~/parking_gz_results/runs/<senaryo>_<kaynak>_<zaman>.json` dosyasına yazılır (başarısızlık analizi).
+
+**Zorlayıcı testler** (`ros2 run parking_gz hard_cases`): rastgele yerleşime, tam bilgiyle sürülecek yolun
+üstüne bir engel konur (0.35 m alçak blok, 0.20 m bordür, 10 cm direk); görev 2D'de hâlâ çözülebilir olmalı.
+Her durum engelsiz (taban), Seviye 1 ve LiDAR ile koşar. Bulgu: bu açık sahnelerde üç LiDAR, yolun her noktasını
+başlangıçtan görüyor (3B görüş hattı, `visible`), yani sabit engeller "saklı" değil.
+
 Not: Haritayı 0.2 m'ye kabalaştırmak her aracı kenar başına ≤ 0.2 m büyütüp `parallel_hard`'ın 1.3 × boy
 boşluğunu kapatıyordu; planlama haritanın kendi 0.1 m çözünürlüğünde yapılır.
 
