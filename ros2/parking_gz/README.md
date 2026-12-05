@@ -117,6 +117,25 @@ diğerleri 0.3), θ = geliş açısı (düzenli buluttaki komşulardan), `r10` =
 
 Kesinlik her yerde ≥ 0.999. Performans (tavan + 4 köşe): RTF 1.0, 1280×720 kamera 119 fps.
 
+**Yerel zemine göre yükseklik (`ground_seg.py`):** ilk haritalayıcı 0.25 m altını zemin sayıyordu; 20 cm'lik
+bir bordür hiç görünmüyordu (zorlayıcı testlerde LiDAR ile 5/5 çarpışma). Artık her tarama sütununda zemin halka
+halka takip edilir (ray ground filter): son zemin noktasına göre `0.08 m + tan(3°)·yatay adım`'dan yüksek
+basamak engeldir; odometri 3B (yalpalama dahil). Rastgele gürültünün yolu anlık kapatmaması için 0.25 m altındaki
+engel noktaları aynı hücrede 2 taramada görülünce sayılır.
+
+Zorlayıcı testler (`hard_cases --n 2`, 18 durum: 0.35 m blok, 0.20 m bordür, 10 cm direk × paralel / dik / açılı
+× 2 yerleşim; gerçekçi LiDAR):
+
+| | taban (engelsiz, Seviye 1) | Seviye 1 | LiDAR (önce: sabit 0.25 m eşik) | LiDAR (yerel zemin) |
+|---|---|---|---|---|
+| alçak blok | 6/6 | 6/6 | 5/6 | 5/6 |
+| bordür 0.20 m | 6/6 | 6/6 | 0/5, 5 çarpışma | **6/6** |
+| ince direk | 6/6 | 6/6 | — | 6/6 |
+
+Hiç çarpışma yok. Başarısız tek durum (alçak blok / açılı 2, iki turda da): blok yaklaşınca görünüyor, yol iki kez
+kapanıyor; aracın koridorda kaldığı yerden planlama gerçek dünyada bile 5.9 s sürüyor, seçenek başına 5 s sınırı
+aşılıyor ("yol yok"). LiDAR ile engelin keşfi geç olduğundan bu durumlar 2–7 yeniden plan, 50–125 s sürüyor.
+
 **Planlayıcı eğrilik payı (repo değişikliği):** Gazebo'da durup yeniden planlanan bir yolda araç, vites
 değişiminden sonraki tam kilit geri yayda plandan 0.29 m saptı ve park etmiş araca sürttü; aynı plan repo'nun
 2D simülatöründe de aynı şekilde sapıyor. Neden: Hybrid A* yolları aracın en dar dönüşüyle (eğrilik sınırının

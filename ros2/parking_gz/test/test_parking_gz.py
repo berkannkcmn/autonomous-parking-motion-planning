@@ -170,6 +170,47 @@ def test_lidar_return_model():
     assert not keep_mask(holes, np.full(holes.shape[:2], 0.5), model, rng)[:, ::5].any()
 
 
+def _column_scan(surface, sensor_h=0.55, elevations_deg=None, n_cols=20, noise=0.0, seed=0):
+    """Organized scan (rings x columns) of a 2D surface profile z = surface(d) seen along +x
+    by a sensor at height sensor_h: each ring hits where the beam first meets the surface."""
+    import numpy as np
+    elev = np.radians(elevations_deg if elevations_deg is not None else np.linspace(-45, -2, 16))
+    rng = np.random.default_rng(seed)
+    ds = np.linspace(0.05, 15.0, 6000)
+    h = len(elev)
+    wx, wz, valid = np.zeros((h, n_cols)), np.zeros((h, n_cols)), np.zeros((h, n_cols), bool)
+    for i, e in enumerate(elev):
+        beam = sensor_h + np.tan(e) * ds
+        hit = np.nonzero(beam <= surface(ds))[0]
+        if hit.size:
+            k = hit[0]
+            wx[i], wz[i], valid[i] = ds[k], surface(ds[k]) + rng.normal(0, noise, n_cols), True
+    wy = np.tile(np.linspace(-0.5, 0.5, n_cols), (h, 1))
+    return wx, wy, wz, valid, elev
+
+
+def test_ground_segmentation_sees_curbs():
+    """Height above the LOCAL ground: a 0.20 m curb (below the old 0.25 m threshold) is an
+    obstacle; flat ground, a 4 % ramp and 2 cm noise stay ground."""
+    import numpy as np
+    from parking_gz.ground_seg import segment_ground
+
+    def seg(surface, noise=0.0):
+        wx, wy, wz, valid, elev = _column_scan(surface, noise=noise)
+        g, _ = segment_ground(wx, wy, wz, valid, (0.0, 0.0), 0.0, elev)
+        return wx, wz, valid, g
+
+    wx, wz, valid, g = seg(lambda d: np.where(d >= 3.0, 0.20, 0.0))  # curb face at 3 m
+    edge = valid & (wz > 0.15) & (wx < 4.5)  # the curb and the first 1.5 m behind it
+    assert edge.any() and not (g & edge).any()  # are obstacles (the raised sidewalk far
+    # beyond may count as ground again: it is a level surface, and the edge already blocks it)
+    assert (g[valid & (wz < 0.05)]).all()  # the road in front of it is ground
+    _, _, valid, g = seg(lambda d: 0.04 * d)  # 4 % ramp up
+    assert g[valid].all()
+    _, _, valid, g = seg(lambda d: np.zeros_like(d), noise=0.02)  # flat, noisy
+    assert g[valid].mean() > 0.97
+
+
 def test_lidar_visibility():
     """3D line of sight of the ego lidars: open view -> visible; behind a 3 m wall -> hidden;
     a low block right behind a 1.5 m car is hidden from the roof lidar but the line over a

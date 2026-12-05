@@ -4,7 +4,9 @@ Per scan (10 Hz):
     * drop points on the ego car itself (box around the body in the sensor frame)
     * sensor -> world with the ego pose closest in time (/ego/odom) and the fixed mount
       (``params.center_offset`` ahead of the rear axle, ``LIDAR.height`` above the ground)
-    * classify by world height: ground (< 0.25 m), obstacle band (0.25-2.0 m), high (> 2 m)
+    * full 3D ego pose (roll / pitch included); classify each point by its height above the
+      LOCAL ground along its scan column (ground_seg: curbs, stops, low blocks are obstacles
+      from ~8-10 cm up); obstacles above 2 m are "high" (not car-height)
     * 2D occupancy grid (log-odds): obstacle-band points -> hit cells; the rays to them and to
       ground points -> free cells (vectorised ray sampling, <= MAX_RAYS rays per scan), only
       where the beam is low (FREE_MAX_Z) and never in cells where car-height points were seen
@@ -45,9 +47,14 @@ from sensor_msgs_py import point_cloud2 as pc2
 from std_msgs.msg import Header
 
 from parking_gz.common import CORNER_LIDARS, LIDAR, add_repo_to_path
+from parking_gz.ground_seg import segment_ground
 from parking_gz.sensor_model import ReturnModel, keep_mask
 
-GROUND_Z, HIGH_Z = 0.25, 2.0  # [m] class boundaries (world height)
+# Ground vs obstacle: height above the LOCAL ground per scan column (ground_seg); obstacles
+# from ~8-10 cm up (curbs, parking stops). HIGH_Z: above it nothing is a car-height obstacle.
+HIGH_Z = 2.0  # [m]
+LOW_OBSTACLE_Z = 0.10  # [m] lowest obstacle the mapping is meant to see (blind ring below)
+LOW_CONFIRM_Z, LOW_CONFIRM = 0.25, 2  # obstacle points below 0.25 m count after 2 scans (_confirm_low)
 # A ray clears a cell only where the beam is this low: a beam passing 1.9 m above a 1.5 m car
 # says nothing about the car, but one at <= 0.6 m would have hit anything car-sized.
 FREE_MAX_Z = 0.6
@@ -57,14 +64,20 @@ FREE_MAX_Z = 0.6
 STICKY_HITS = 2
 # Virtual-scan free space (default): per azimuth bin, free only up to the closest car-height point.
 N_BINS = 720
-# Closer than this even the lowest beam (-30 deg from 1.9 m) passes above 0.25 m, so a low
-# obstacle could be missed: that ring is never cleared from the current pose.
-NEAR_COVER = (LIDAR.height - GROUND_Z) / math.tan(math.radians(-LIDAR.v_min_deg))  # ~2.86 m
+# Closer than this even the lowest beam (-30 deg from 1.9 m) passes above LOW_OBSTACLE_Z, so a
+# low obstacle could be missed: that ring is never cleared from the current pose.
+NEAR_COVER = (LIDAR.height - LOW_OBSTACLE_Z) / math.tan(math.radians(-LIDAR.v_min_deg))  # ~3.1 m
 L_HIT, L_FREE, L_MIN, L_MAX = 0.85, -0.4, -2.0, 3.5  # log-odds
 OCC_L = 0.6  # log-odds above which a cell counts as occupied (p ~ 0.65)
 MAX_RAYS = 3000
 VOXEL = 0.15  # [m]
 CLASS_GROUND, CLASS_OBST, CLASS_HIGH = 0, 1, 2
+
+
+def _rot_quat(x: float, y: float, z: float, w: float) -> np.ndarray:
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
 class LidarMapper(Node):
@@ -105,7 +118,7 @@ class LidarMapper(Node):
                          "/mapping/scan", ReturnModel(LIDAR.r10))]
         if bool(self.declare_parameter("corner_lidars", True).value):
             for c in CORNER_LIDARS:
-                near = (c.height - GROUND_Z) / math.tan(math.radians(-c.v_min_deg))  # ~0.3 m
+                near = (c.height - LOW_OBSTACLE_Z) / math.tan(math.radians(-c.v_min_deg))  # ~0.45 m
                 self.sensors.append((c.name, c.topic + "/points", (c.x(p), c.y(p), c.height), c.yaw, near,
                                      f"/mapping/scan_{c.name}", ReturnModel(c.r10)))
         self.res = float(gp("resolution").value)
@@ -116,6 +129,7 @@ class LidarMapper(Node):
         self.logodds = np.zeros((self.ny, self.nx), np.float32)
         # how often a car-height (obstacle band) point was seen in each cell, over all scans
         self.band_hits = np.zeros((self.ny, self.nx), np.uint16)
+        self.low_hits = np.zeros((self.ny, self.nx), np.uint8)  # scans with low-obstacle points (_confirm_low)
         self.sticky = int(self.declare_parameter("sticky_hits", STICKY_HITS).value)
         self.voxels: dict[int, tuple[int, int]] = {}  # key -> (class, hits)
         self.vox_keys = np.zeros(0, np.int64)
@@ -153,8 +167,10 @@ class LidarMapper(Node):
         q = msg.pose.pose.orientation
         yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
-        x, y = msg.pose.pose.position.x, msg.pose.pose.position.y
-        self.odom.append((t, x, y, yaw))
+        p = msg.pose.pose.position
+        x, y = p.x, p.y
+        # full 3D pose: body pitch / roll move far ground points up or down (0.5 deg at 10 m = 9 cm)
+        self.odom.append((t, x, y, yaw, p.z, _rot_quat(q.x, q.y, q.z, q.w)))
         if not self.trajectory or math.hypot(x - self.trajectory[-1][0], y - self.trajectory[-1][1]) > 0.1:
             self.trajectory.append((x, y))
 
@@ -181,25 +197,36 @@ class LidarMapper(Node):
             self.returns_kept["in"] += int(finite.sum())
             self.returns_kept["kept"] += int(keep.sum())
             finite &= keep
-        pts = raw[finite, :3]
-        # sensor -> vehicle frame (rear axle origin)
+        # organized scan (rings x azimuths) is kept until the ground is segmented
+        h, w = (msg.height, msg.width) if msg.height > 1 else (1, len(raw))
+        s3 = raw[:, :3]
+        # sensor -> vehicle frame (rear axle on the ground = origin)
         mx, my, mz = mount
         cm, sm = math.cos(mount_yaw), math.sin(mount_yaw)
-        vx = mx + cm * pts[:, 0] - sm * pts[:, 1]
-        vy = my + sm * pts[:, 0] + cm * pts[:, 1]
+        vx = mx + cm * s3[:, 0] - sm * s3[:, 1]
+        vy = my + sm * s3[:, 0] + cm * s3[:, 1]
+        vz = mz + s3[:, 2]
         bx0, bx1, hy = self.self_box
-        keep = ~((vx > bx0) & (vx < bx1) & (np.abs(vy) < hy))  # the ego car itself
-        vx, vy, vz = vx[keep], vy[keep], mz + pts[keep, 2]
-        if len(vx) == 0:
+        with np.errstate(invalid="ignore"):
+            finite &= ~((vx > bx0) & (vx < bx1) & (np.abs(vy) < hy))  # the ego car itself
+        if not finite.any():
             return
-        # vehicle -> world with the ego pose closest in time
-        _, x, y, yaw = pose
-        c, s = math.cos(yaw), math.sin(yaw)
-        sx, sy = x + c * mx - s * my, y + s * mx + c * my  # sensor position in the world
-        wx = x + c * vx - s * vy
-        wy = y + s * vx + c * vy
-        wz = vz
-        cls = np.where(wz < GROUND_Z, CLASS_GROUND, np.where(wz <= HIGH_Z, CLASS_OBST, CLASS_HIGH)).astype(np.int8)
+        # vehicle -> world with the full 3D ego pose closest in time
+        _, x, y, yaw, oz, R = pose
+        v = np.stack([vx, vy, vz])
+        wx, wy, wz = (R @ v) + np.array([[x], [y], [oz]])
+        sx, sy, _ = R @ np.array([mx, my, mz]) + np.array([x, y, oz])  # sensor position in the world
+        # ground = height above the LOCAL ground along each scan column (curbs, blocks, stops);
+        # ring order from the beam elevation in the sensor frame
+        with np.errstate(invalid="ignore"):
+            elev = np.nanmedian(np.arctan2(s3[:, 2], np.hypot(s3[:, 0], s3[:, 1])).reshape(h, w), axis=1)
+        elev = np.nan_to_num(elev, nan=0.0)
+        ground, _ = segment_ground(wx.reshape(h, w), wy.reshape(h, w), wz.reshape(h, w), finite.reshape(h, w),
+                                   (sx, sy), oz, elev)
+        ground = ground.ravel()[finite]
+        wx, wy, wz = wx[finite], wy[finite], wz[finite]
+        cls = np.where(ground, CLASS_GROUND, np.where(wz <= HIGH_Z, CLASS_OBST, CLASS_HIGH)).astype(np.int8)
+        cls = self._confirm_low(wx, wy, wz, cls)
         self._update_grid(sx, sy, wx, wy, wz, cls, near_cover)
         self._update_voxels(wx, wy, wz, cls)
         self.n_scans += 1
@@ -221,6 +248,26 @@ class LidarMapper(Node):
             self.save()
 
     # ------------------------------------------------------------------ mapping
+    def _confirm_low(self, wx, wy, wz, cls) -> np.ndarray:
+        """Low obstacle points (below LOW_CONFIRM_Z: curbs, stops -- only visible since the
+        local-ground segmentation) count only once their cell has had low points in
+        LOW_CONFIRM scans (any sensor) since it was last seen free. A real curb is confirmed
+        within 0.1-0.2 s; a stray ground point (range noise) almost never repeats in the same
+        cell, and would otherwise mark it occupied at once and block the path (stop, re-plan)."""
+        low = np.nonzero((cls == CLASS_OBST) & (wz < LOW_CONFIRM_Z))[0]
+        if len(low) == 0:
+            return cls
+        ix = ((wx[low] - self.origin[0]) / self.res).astype(np.int64)
+        iy = ((wy[low] - self.origin[1]) / self.res).astype(np.int64)
+        ok = (ix >= 0) & (ix < self.nx) & (iy >= 0) & (iy < self.ny)
+        low, flat = low[ok], iy[ok] * self.nx + ix[ok]
+        lh = self.low_hits.reshape(-1)
+        cells = np.unique(flat)
+        lh[cells] = np.minimum(lh[cells].astype(np.int32) + 1, 255).astype(np.uint8)
+        cls = cls.copy()
+        cls[low[lh[flat] < LOW_CONFIRM]] = CLASS_GROUND
+        return cls
+
     def _cells(self, wx, wy):
         ix = ((wx - self.origin[0]) / self.res).astype(np.int64)
         iy = ((wy - self.origin[1]) / self.res).astype(np.int64)
@@ -290,6 +337,7 @@ class LidarMapper(Node):
         bh[hit_flat] = np.minimum(bh[hit_flat].astype(np.uint32) + 1, 65535).astype(np.uint16)
         if self.sticky > 0:  # something car-high was seen here: ground seen UNDER it does not clear it
             free_flat = free_flat[bh[free_flat] < self.sticky]
+        self.low_hits.reshape(-1)[free_flat] = 0  # seen free: a low obstacle must be confirmed anew
         g = self.logodds.reshape(-1)
         g[free_flat] = np.maximum(g[free_flat] + L_FREE, L_MIN)
         g[hit_flat] = np.minimum(g[hit_flat] + L_HIT, L_MAX)

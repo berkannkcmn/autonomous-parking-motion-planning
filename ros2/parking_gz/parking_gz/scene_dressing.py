@@ -281,8 +281,9 @@ def dressing(cfg: dict, bounds, kind: str, theme: dict, g: dict) -> tuple[list[s
                                   (xb, s_walk - 0.6, 0.14, 0, 0, math.pi / 2)))
         models.append(wg._include(f"bin_{k}", "TrashBin", (xb + 1.6, s_walk - 0.6, 0.14, 0, 0, 0)))
         taken_s += [xb, xb + 1.6]
-    models.append(wg._include("hydrant", "Fire hydrant", (free_xs(1, ax0 + 5, ax1 - 5, taken_s)[0], y0 - 0.55,
-                                                          0.14, 0, 0, 0)))
+    hydrant = free_xs(1, ax0 + 5, ax1 - 5, taken_s)  # may find no free spot on a short / crowded sidewalk
+    if hydrant:
+        models.append(wg._include("hydrant", "Fire hydrant", (hydrant[0], y0 - 0.55, 0.14, 0, 0, 0)))
     if street:
         models.append(wg._include("speed_sign", "Speed limit sign", (x0 - 3.0, n_walk - 0.6, 0.14, 0, 0, math.pi)))
     # a little construction corner beyond one end of the workspace

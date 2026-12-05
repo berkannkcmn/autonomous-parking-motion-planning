@@ -419,7 +419,7 @@ def ego_vehicle(start, params, g: GzVehicleGeometry = GZ_GEOMETRY, variant: str 
       {vel_ctrl("rl_joint", "/ego/wheel_rl")}{vel_ctrl("rr_joint", "/ego/wheel_rr")}
       <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
         <odom_frame>map</odom_frame><robot_base_frame>base_link</robot_base_frame>
-        <odom_topic>/ego/odom</odom_topic><dimensions>2</dimensions><odom_publish_frequency>50</odom_publish_frequency>
+        <odom_topic>/ego/odom</odom_topic><dimensions>3</dimensions><odom_publish_frequency>50</odom_publish_frequency>
       </plugin>
     </model>"""
 
