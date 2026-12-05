@@ -104,7 +104,11 @@ def _parallel(rng: np.random.Generator, p) -> dict:
     # approach: the car drives down the street towards the slot from 12-18 m behind it (it sees
     # the gap come up, passes it and reverses in), in the driving lane, heading with the traffic
     sx = max(slot_x0 - rng.uniform(12.0, 18.0), 3.0)
-    start = [_r(sx), _r(rng.uniform(3.6, min(4.6, road_w - 1.6))), _r(rng.uniform(-5.0, 5.0))]
+    # in the driving lane, >= 0.5 m clear of the parked row (wide vans stick out further)
+    edge = max((float(o["center"][1]) + float(o["width"]) / 2 for o in obstacles if "width" in o), default=2.2)
+    y_lo = max(3.6, edge + p.width / 2 + 0.5)
+    y_hi = max(y_lo, min(4.6, road_w - 1.6))
+    start = [_r(sx), _r(rng.uniform(y_lo, y_hi)), _r(rng.uniform(-5.0, 5.0))]
     difficulty = "hard" if gap_ratio < 1.4 else ("medium" if gap_ratio < 1.6 else "easy")
     return {"type": "parallel", "difficulty": difficulty, "gap_ratio": _r(gap_ratio),
             "bounds": [0.0, 0.0, _r(x_max), _r(road_w)],
@@ -285,6 +289,8 @@ def generate(kind: str, seed: int, out: Path, require_feasible: bool = True, pla
                        + yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
         env = ParkingEnv.from_yaml(out)
         if env.is_collision(env.start) or env.is_collision(env.goal):
+            continue
+        if env.min_clearance(env.start) < 0.5:  # the car starts in the open, not scraping a parked car
             continue
         if not require_feasible:
             return {**cfg, "layout_seed": sub}
