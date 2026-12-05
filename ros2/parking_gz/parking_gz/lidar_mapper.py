@@ -71,6 +71,10 @@ L_HIT, L_FREE, L_MIN, L_MAX = 0.85, -0.4, -2.0, 3.5  # log-odds
 OCC_L = 0.6  # log-odds above which a cell counts as occupied (p ~ 0.65)
 MAX_RAYS = 3000
 VOXEL = 0.15  # [m]
+# display load (RViz shares the GPU with Gazebo): ground points of the live scans are thinned,
+# the accumulated 3D map (100k+ voxels) is re-sent every CLOUD_PERIOD s of sim time
+LIVE_GROUND_STEP = 4
+CLOUD_PERIOD = 5.0  # [s]
 CLASS_GROUND, CLASS_OBST, CLASS_HIGH = 0, 1, 2
 
 
@@ -234,12 +238,15 @@ class LidarMapper(Node):
         self.proc_ms.append((time.perf_counter() - t0) * 1000)
 
         stamp = msg.header.stamp
-        step = 2 if name == "roof" else 1
-        pub.publish(self._cloud_msg(stamp, wx[::step], wy[::step], wz[::step], cls[::step]))
+        # live scan (RViz + the node's emergency stop, which uses the obstacle points only):
+        # every obstacle / high point, every LIVE_GROUND_STEP-th ground point (the bulk of a
+        # scan, shown only) -- large clouds at 5 x 10 Hz made RViz stall the simulation
+        keep = (cls != CLASS_GROUND) | (np.arange(len(cls)) % LIVE_GROUND_STEP == 0)
+        pub.publish(self._cloud_msg(stamp, wx[keep], wy[keep], wz[keep], cls[keep]))
         if t - self.t_last_grid >= self.grid_period - 1e-3:  # planning on the map needs it fresh
             self.t_last_grid = t
             self.pub_grid.publish(self._grid_msg(stamp))
-        if t - self.t_last_cloud >= 2.0:
+        if t - self.t_last_cloud >= CLOUD_PERIOD:
             self.t_last_cloud = t
             pc = self._voxel_points()
             self.pub_cloud.publish(self._cloud_msg(stamp, *pc))

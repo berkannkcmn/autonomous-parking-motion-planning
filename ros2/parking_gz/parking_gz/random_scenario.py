@@ -4,13 +4,16 @@ Every seed gives a different layout and start pose:
 
 * parallel: road width, slot position and length (gap ratio 1.3-1.8), a curb row of cars
   with random lengths/widths/gaps/curb distance/yaw, occasional missing cars and bollards;
-  the start is in the lane, ahead of or behind the slot, with a random heading.
+  the car approaches in the driving lane from 12-18 m behind the slot.
 * perpendicular: stall width (ratio 1.28-1.6), aisle width, number of stalls, occupancy,
-  optionally a second row across the aisle; reverse-in goal; start anywhere in the aisle,
-  heading either way.
+  optionally a second row across the aisle; reverse-in goal; the car enters the aisle at
+  the end farther from the target stall.
 * angled: one-way aisle (+x), stalls at 45-65 deg to it, entered forward (nose-in); stall
-  width ratio 1.3-1.6, aisle 4-5.5 m, optionally a mirrored row across the aisle; the start
-  is in the aisle before the target stall, heading with the traffic.
+  width ratio 1.3-1.6, aisle 4-5.5 m, optionally a mirrored row across the aisle; the car
+  enters at the aisle start, the target stall >= ~10 m ahead.
+
+The car always starts some way off and drives up to the slot (it sees the scene unfold with
+the lidar map, and adjusts on the way).
 
 With ``require_feasible`` a layout is only accepted if the planner finds a path in 2D
 (seeds ``seed*1000 + k`` are tried), so demos never start with an impossible task.
@@ -61,7 +64,7 @@ def _parallel(rng: np.random.Generator, p) -> dict:
     slot = gap_ratio * L
     road_w = rng.uniform(7.0, 9.5)
     lane_y = 1.25
-    slot_x0 = rng.uniform(10.0, 16.0)
+    slot_x0 = rng.uniform(20.0, 26.0)  # room for the approach: the car comes from the street start
     slot_x1 = slot_x0 + slot
     x_max = slot_x1 + rng.uniform(12.0, 18.0)
 
@@ -98,12 +101,10 @@ def _parallel(rng: np.random.Generator, p) -> dict:
 
     xc = (slot_x0 + slot_x1) / 2
     goal = [_r(xc - p.center_offset), lane_y, 0.0]
-    if rng.random() < 0.6:  # start ahead of the slot (classic), else behind it
-        sx = slot_x1 + rng.uniform(0.5, 8.0)
-    else:
-        sx = slot_x0 - rng.uniform(3.0, 9.0)
-    sx = min(max(sx, 3.0), x_max - 4.5)
-    start = [_r(sx), _r(rng.uniform(3.6, road_w - 1.6)), _r(rng.uniform(-15.0, 15.0))]
+    # approach: the car drives down the street towards the slot from 12-18 m behind it (it sees
+    # the gap come up, passes it and reverses in), in the driving lane, heading with the traffic
+    sx = max(slot_x0 - rng.uniform(12.0, 18.0), 3.0)
+    start = [_r(sx), _r(rng.uniform(3.6, min(4.6, road_w - 1.6))), _r(rng.uniform(-5.0, 5.0))]
     difficulty = "hard" if gap_ratio < 1.4 else ("medium" if gap_ratio < 1.6 else "easy")
     return {"type": "parallel", "difficulty": difficulty, "gap_ratio": _r(gap_ratio),
             "bounds": [0.0, 0.0, _r(x_max), _r(road_w)],
@@ -156,9 +157,13 @@ def _perpendicular(rng: np.random.Generator, p) -> dict:
     xc = x0 + (target + 0.5) * stall_w
     cy = 0.25 + L / 2
     goal = [_r(xc), _r(cy - p.center_offset), 90.0]
-    heading = 0.0 if rng.random() < 0.5 else 180.0
-    start = [_r(rng.uniform(3.0, x_max - 3.0)), _r(depth + aisle / 2 + rng.uniform(-0.5, 0.5)),
-             _r(heading + rng.uniform(-15.0, 15.0))]
+    # approach: the car enters the aisle at the end farther from the target stall and drives
+    # along it (heading into the aisle)
+    if xc - 3.0 >= (x_max - 3.0) - xc:
+        sx, heading = rng.uniform(2.5, 4.0), 0.0
+    else:
+        sx, heading = x_max - rng.uniform(2.5, 4.0), 180.0
+    start = [_r(sx), _r(depth + aisle / 2 + rng.uniform(-0.4, 0.4)), _r(heading + rng.uniform(-5.0, 5.0))]
     ratio = stall_w / p.width
     difficulty = "hard" if ratio < 1.35 else ("medium" if ratio < 1.5 else "easy")
     return {"type": "perpendicular", "difficulty": difficulty, "gap_ratio": _r(ratio),
@@ -187,7 +192,9 @@ def _angled(rng: np.random.Generator, p) -> dict:
     y_max = row_h + aisle + (row_h if two_rows else 0.0)
     x0 = 1.0 + w * math.cos(theta)  # first stall clear of the west end
     x_max = max(x0 + n * pitch + 2.0, 24.0)
-    target = int(rng.integers(3, n - 1))
+    # the car enters at the west end of the one-way aisle: the target stall is >= ~10 m ahead
+    k_min = max(3, int(math.ceil((14.0 - x0) / pitch - 0.5)))
+    target = int(rng.integers(min(k_min, n - 2), n - 1))
     occupancy = rng.uniform(0.55, 0.9)
     pick = _vehicle_pool(max_len=depth + 0.5, van_prob=0.05)
 
@@ -225,8 +232,8 @@ def _angled(rng: np.random.Generator, p) -> dict:
 
     cx, cy, psi = stall_center(target, False)
     goal = [_r(cx - p.center_offset * math.cos(psi)), _r(cy - p.center_offset * math.sin(psi)), _r(math.degrees(psi))]
-    start = [_r(max(3.0, cx - rng.uniform(7.0, 14.0))), _r(row_h + aisle / 2 + rng.uniform(-0.4, 0.4)),
-             _r(rng.uniform(-10.0, 10.0))]
+    start = [_r(rng.uniform(2.5, 4.0)), _r(row_h + aisle / 2 + rng.uniform(-0.3, 0.3)),
+             _r(rng.uniform(-5.0, 5.0))]  # aisle entrance, heading with the traffic
     ratio = w / p.width
     difficulty = "hard" if ratio < 1.38 else ("medium" if ratio < 1.5 else "easy")
     return {"type": "angled", "difficulty": difficulty, "gap_ratio": _r(ratio), "angle_deg": _r(math.degrees(theta)),
@@ -281,8 +288,13 @@ def generate(kind: str, seed: int, out: Path, require_feasible: bool = True, pla
             continue
         if not require_feasible:
             return {**cfg, "layout_seed": sub}
+        # feasible within the node's own budget (OPTION_TIME_LIMIT per goal option), so a demo
+        # never starts with a task the car would only solve after a planner timeout
+        from parking_gz.goal_select import OPTION_TIME_LIMIT, _time_limited
         t0 = time.perf_counter()
-        path = PLANNERS[planner](seed=0).plan(env.start, env.goal, env)
+        pl = PLANNERS[planner](seed=0)
+        with _time_limited(pl, OPTION_TIME_LIMIT):
+            path = pl.plan(env.start, env.goal, env)
         ms = (time.perf_counter() - t0) * 1000
         if path is not None:
             log(f"[random] {kind} seed {seed} (sub {sub}): {cfg['difficulty']}, gap ratio {cfg['gap_ratio']}, "
