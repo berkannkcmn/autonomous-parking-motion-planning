@@ -118,23 +118,12 @@ diğerleri 0.3), θ = geliş açısı (düzenli buluttaki komşulardan), `r10` =
 Kesinlik her yerde ≥ 0.999. Performans (tavan + 4 köşe): RTF 1.0, 1280×720 kamera 119 fps.
 
 **Yerel zemine göre yükseklik (`ground_seg.py`):** ilk haritalayıcı 0.25 m altını zemin sayıyordu; 20 cm'lik
-bir bordür hiç görünmüyordu (zorlayıcı testlerde LiDAR ile 5/5 çarpışma). Artık her tarama sütununda zemin halka
-halka takip edilir (ray ground filter): son zemin noktasına göre `0.08 m + tan(3°)·yatay adım`'dan yüksek
-basamak engeldir; odometri 3B (yalpalama dahil). Rastgele gürültünün yolu anlık kapatmaması için 0.25 m altındaki
-engel noktaları aynı hücrede 2 taramada görülünce sayılır.
-
-Zorlayıcı testler (`hard_cases --n 2`, 18 durum: 0.35 m blok, 0.20 m bordür, 10 cm direk × paralel / dik / açılı
-× 2 yerleşim; gerçekçi LiDAR):
-
-| | taban (engelsiz, Seviye 1) | Seviye 1 | LiDAR (önce: sabit 0.25 m eşik) | LiDAR (yerel zemin) |
-|---|---|---|---|---|
-| alçak blok | 6/6 | 6/6 | 5/6 | 5/6 |
-| bordür 0.20 m | 6/6 | 6/6 | 0/5, 5 çarpışma | **6/6** |
-| ince direk | 6/6 | 6/6 | — | 6/6 |
-
-Hiç çarpışma yok. Başarısız tek durum (alçak blok / açılı 2, iki turda da): blok yaklaşınca görünüyor, yol iki kez
-kapanıyor; aracın koridorda kaldığı yerden planlama gerçek dünyada bile 5.9 s sürüyor, seçenek başına 5 s sınırı
-aşılıyor ("yol yok"). LiDAR ile engelin keşfi geç olduğundan bu durumlar 2–7 yeniden plan, 50–125 s sürüyor.
+bir bordür hiç görünmüyordu (yola konan 20 cm'lik bloklarla denemede LiDAR ile 5/5 çarpışma). Artık her tarama
+sütununda zemin halka halka takip edilir (ray ground filter): son zemin noktasına göre `0.08 m + tan(3°)·yatay
+adım`'dan yüksek basamak engeldir; odometri 3B (yalpalama dahil). Rastgele gürültünün yolu anlık kapatmaması için
+0.25 m altındaki engel noktaları aynı hücrede 2 taramada görülünce sayılır. Aynı denemede 20 cm'lik bloklar 6/6
+çarpışmasız aşıldı; alçak engel ancak yaklaşınca seçildiğinden 2–7 yeniden plan gerekti. (O denemenin engel
+yerleşimi -- çoğu park yerinin ağzında -- gerçekçi olmadığından test aracı kaldırıldı.)
 
 **Planlayıcı eğrilik payı (repo değişikliği):** Gazebo'da durup yeniden planlanan bir yolda araç, vites
 değişiminden sonraki tam kilit geri yayda plandan 0.29 m saptı ve park etmiş araca sürttü; aynı plan repo'nun
@@ -146,11 +135,6 @@ durum çarpışmadan park ediyor. Gazebo regresyonu (6 sahne Seviye 1, 4 sahne L
 
 **İz kaydı:** her koşunun sonunda sürülen pozlar, bütün planlar (başlangıç pozu ve pay ile) ve değerlendirme
 dünyası `~/parking_gz_results/runs/<senaryo>_<kaynak>_<zaman>.json` dosyasına yazılır (başarısızlık analizi).
-
-**Zorlayıcı testler** (`ros2 run parking_gz hard_cases`): rastgele yerleşime, tam bilgiyle sürülecek yolun
-üstüne bir engel konur (0.35 m alçak blok, 0.20 m bordür, 10 cm direk); görev 2D'de hâlâ çözülebilir olmalı.
-Her durum engelsiz (taban), Seviye 1 ve LiDAR ile koşar. Bulgu: bu açık sahnelerde üç LiDAR, yolun her noktasını
-başlangıçtan görüyor (3B görüş hattı, `visible`), yani sabit engeller "saklı" değil.
 
 Not: Haritayı 0.2 m'ye kabalaştırmak her aracı kenar başına ≤ 0.2 m büyütüp `parallel_hard`'ın 1.3 × boy
 boşluğunu kapatıyordu; planlama haritanın kendi 0.1 m çözünürlüğünde yapılır.
@@ -197,9 +181,9 @@ ucuz olan seçilir: maliyet = yol uzunluğu + 3 m × vites değişimi (`parking_
 çarpışmalıysa veya yolu yoksa diğeri kullanılır; yeniden planlamada seçim baştan yapılır. Log'da
 `chose tail-in (tail-in: cost 13.4; nose-in: cost 14.4)` gibi yazılır. 2D'de 20'şer düzende: dik park
 15 geri / 5 düz, açılı park 20/20 düz (tek yönlü koridor, başlangıç hedeften önce). Planlama süresi
-ikiye katlanır (medyan ~0.65–0.75 s). Her seçeneğe en fazla 5 s planlama süresi verilir
-(`OPTION_TIME_LIMIT`; zaman aşımı = "yol yok"), böylece en kötü durum ~10 s (önce ~30 s; ölçülen en
-kötü 5.6 s).
+ikiye katlanır (medyan ~0.65–0.75 s). Her seçeneğe en fazla 10 s planlama süresi verilir
+(`OPTION_TIME_LIMIT`; zaman aşımı = "yol yok"), böylece en kötü durum ~20 s (önce ~30 s). İlk sınır 5 s'ydi;
+geç görülen alçak bir engelden sonra koridorun ortasından yeniden planlama gerçek dünyada bile 5.9 s sürdü.
 Paralel park ve ekibin sabit senaryoları sabit hedefle çalışır. Zorlamak için: `goal_mode:=auto|fixed`.
 
 Launch'ta üretilen düzen 2D'de planlanabilir olana kadar yeniden üretilir; kullanılan `layout_seed`

@@ -16,7 +16,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, is_dataclass, replace
 
 GEAR_PENALTY = 3.0  # [m] per gear change (a stop + direction change costs about as much as 3 m of driving)
-OPTION_TIME_LIMIT = 5.0  # [s] planning budget per option when both are tried (worst case ~2 x 5 s, not 2 x 30 s)
+# [s] planning budget per option when both are tried (worst case ~2 x 10 s, not 2 x 30 s).
+# Was 5 s; a re-plan from mid-aisle after a late-seen low obstacle needed 5.9 s even on the
+# true world (hard case low/angled/2) -> "no path". 10 s accepted (2026-12-05).
+OPTION_TIME_LIMIT = 10.0
 
 
 def flipped_goal(goal: tuple[float, float, float], center_offset: float) -> tuple[float, float, float]:

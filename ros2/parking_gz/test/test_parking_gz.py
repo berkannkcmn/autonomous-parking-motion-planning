@@ -211,26 +211,6 @@ def test_ground_segmentation_sees_curbs():
     assert g[valid].mean() > 0.97
 
 
-def test_lidar_visibility():
-    """3D line of sight of the ego lidars: open view -> visible; behind a 3 m wall -> hidden;
-    a low block right behind a 1.5 m car is hidden from the roof lidar but the line over a
-    low car reaches it."""
-    add_repo_to_path()
-    from shapely.geometry import box
-    from src.vehicle.footprint import vehicle_polygon
-    from src.vehicle.params import DEFAULT_PARAMS as P
-    from parking_gz.hard_cases import visible
-
-    start = (0.0, 0.0, 0.0)
-    ego = vehicle_polygon(start, P)
-    target = box(9.7, -0.3, 10.3, 0.3)
-    assert visible(target, 1.0, start, P, [], ego)
-    assert not visible(target, 1.0, start, P, [(box(7.0, -3.0, 7.3, 3.0), 3.0)], ego)
-    behind_car = box(9.0, -0.3, 9.4, 0.3)
-    assert not visible(behind_car, 0.35, start, P, [(box(6.5, -2.0, 8.9, 2.0), 1.5)], ego)
-    assert visible(behind_car, 0.35, start, P, [(box(6.5, -2.0, 8.9, 2.0), 0.3)], ego)
-
-
 def test_vehicle_outlines_match_world(tmp_path):
     """Random scenarios: each catalog vehicle is a body-outline polygon in the YAML, and the
     world's collision (parsed from the SDF) is that same polygon; it fits inside the catalog

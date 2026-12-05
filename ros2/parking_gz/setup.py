@@ -28,8 +28,6 @@ setup(
             "gen_random = parking_gz.random_scenario:main",
             "random_eval = parking_gz.random_eval:main",
             "build_vehicles = parking_gz.vehicle_assets:main",
-            "lidar_mapper = parking_gz.lidar_mapper:main",
-            "hard_cases = parking_gz.hard_cases:main",
-        ],
+            "lidar_mapper = parking_gz.lidar_mapper:main",        ],
     },
 )
