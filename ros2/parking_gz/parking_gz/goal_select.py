@@ -20,6 +20,7 @@ GEAR_PENALTY = 3.0  # [m] per gear change (a stop + direction change costs about
 # Was 5 s; a re-plan from mid-aisle after a late-seen low obstacle needed 5.9 s even on the
 # true world (hard case low/angled/2) -> "no path". 10 s accepted (2026-12-05).
 OPTION_TIME_LIMIT = 10.0
+ALT_BUDGET_FACTOR, ALT_BUDGET_MIN = 2.0, 1.0  # budget of the alternative once one option has a path
 
 
 def flipped_goal(goal: tuple[float, float, float], center_offset: float) -> tuple[float, float, float]:
@@ -60,7 +61,9 @@ def plan_best(planner, start, goal, env, labels: tuple[str, str], auto: bool, sm
               option_time_limit: float | None = OPTION_TIME_LIMIT) -> tuple[Option | None, list[Option]]:
     """Plan to ``goal`` (labels[0]) and, if ``auto``, to the flipped goal (labels[1]).
     With ``auto`` each option gets at most ``option_time_limit`` s (an option that times out
-    counts as "no path"); with one option the planner keeps its own limit.
+    counts as "no path"), and once one option has a path the next only gets
+    ALT_BUDGET_FACTOR x that option's time (>= ALT_BUDGET_MIN s); with one option the planner
+    keeps its own limit.
     Returns (best option or None, all options)."""
     if M is None:
         from src.metrics import metrics as M  # noqa: N812
@@ -73,6 +76,12 @@ def plan_best(planner, start, goal, env, labels: tuple[str, str], auto: bool, sm
         if env.is_collision(g):
             options.append(Option(label, g, None, 0.0, math.inf, "goal in collision"))
             continue
+        found = [o for o in options if o.path is not None]
+        if limit is not None and found:
+            # an option already has a path: the alternative only gets ALT_BUDGET_FACTOR x its time
+            # (>= ALT_BUDGET_MIN s). In lidar runs the first option took 0.1-1.4 s while the
+            # alternative ran 3-10 s and was never chosen -- the car stood still meanwhile.
+            limit = min(option_time_limit, max(ALT_BUDGET_MIN, ALT_BUDGET_FACTOR * found[0].ms / 1000.0))
         t0 = time.perf_counter()
         with _time_limited(planner, limit):
             path = planner.plan(start, g, env)

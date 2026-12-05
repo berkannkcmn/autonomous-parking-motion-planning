@@ -63,6 +63,7 @@ class ParkingNode(Node):
     RETRY_PERIOD = 2.0  # [s] re-plan attempts while no path exists
     ESTOP_LOOKAHEAD = 1.2  # [m] of planned path checked against the live lidar scan (lidar mode)
     MAP_WARMUP = 1.5  # [s] (wall) of lidar mapping before the first plan (lidar mode)
+    LIDAR_COARSE_MIN_CLEARANCE = 0.10  # [m] coarse-to-fine clearance gate on lidar maps (see __init__)
     MAX_TIME = 600.0  # [s] give up (sim time)
 
     def __init__(self) -> None:
@@ -109,9 +110,16 @@ class ParkingNode(Node):
         self.goal = self.task.goal  # the goal in use (may become the flipped one)
         self.params = self.task.params
         self.planner = PLANNERS[self.planner_name](seed=seed)
+        self.source = gp("obstacle_source").value
+        if self.source == "lidar" and hasattr(getattr(self.planner, "config", None), "coarse_min_clearance"):
+            # The lidar map draws every obstacle 0-0.1 m too large (0.1 m cells), so coarse paths
+            # that keep 0.2-0.25 m in reality measure ~0.149 m on the map and the default 0.15 m
+            # gate rejected them: a fine search from scratch (median 2.7 s, up to 9 s, the car
+            # standing still). Gate = the safety margin (0.10 m): median 0.42 s, max 0.8 s, same
+            # true clearance (0.25 m) on four approach runs.
+            self.planner.config.coarse_min_clearance = self.LIDAR_COARSE_MIN_CLEARANCE
         self.controller = PurePursuitController(params=self.params)
 
-        self.source = gp("obstacle_source").value
         self.world = None
         self.lidar = None
         self.truth_env = None  # lidar mode: the real world, for collisions and the result only
