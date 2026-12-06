@@ -29,6 +29,7 @@ setup(
             "random_eval = parking_gz.random_eval:main",
             "build_vehicles = parking_gz.vehicle_assets:main",
             "lidar_mapper = parking_gz.lidar_mapper:main",
-            "gz_experiments = parking_gz.gz_experiments:main",        ],
+            "gz_experiments = parking_gz.gz_experiments:main",
+            "record_video = parking_gz.record_video:main",        ],
     },
 )

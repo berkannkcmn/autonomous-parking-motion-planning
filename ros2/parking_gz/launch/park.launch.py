@@ -47,6 +47,7 @@ ARGS = {
                             "file | lidar: only what the lidar has seen (needs lidar:=true)"),
     "unknown_policy": ("free", "obstacles:=lidar -- unseen space is free (re-plan on discovery) | obstacle"),
     "lidar": ("true", "roof + 4 corner lidars + lidar_mapper (accumulated maps in RViz and ~/parking_gz_results/maps)"),
+    "record": ("", "folder: save the frames of a static recording camera there (video: record_video)"),
     "lidar_model": ("realistic", "realistic: drop returns a real lidar would not get (dark / glancing / far "
                                  "surfaces, 1 % random) | ideal: every Gazebo return"),
 }
@@ -81,7 +82,10 @@ def _setup(context):
     world = Path("/tmp/parking_gz") / f"{Path(cfg['scenario']).stem}.sdf"
     world.parent.mkdir(parents=True, exist_ok=True)
     lidar = cfg["lidar"].lower() == "true"
-    world.write_text(build_world(cfg["scenario"], cfg["repo"] or None, lidar=lidar), encoding="utf-8")
+    if cfg["record"]:
+        Path(cfg["record"]).mkdir(parents=True, exist_ok=True)
+    world.write_text(build_world(cfg["scenario"], cfg["repo"] or None, lidar=lidar, record=cfg["record"]),
+                     encoding="utf-8")
 
     gz_cmd = ["gz", "sim", "-r", str(world)]
     if cfg["gui"].lower() != "true":

@@ -857,7 +857,30 @@ def decor_traffic(cfg: dict, bounds, kind: str) -> str:
     return "".join(out)
 
 
-def build_world(scenario: str, repo: str | None = None, lidar: bool = False) -> str:
+def record_camera(env, cfg: dict, out_dir: str, rate: float = 15.0) -> str:
+    """Static recording camera (video of a run, headless): an oblique view over the slot from
+    the open side of the workspace, wide enough to see the approach. Frames are saved as PNG
+    into ``out_dir`` (turn them into a video with record_video.py)."""
+    x0, y0, x1, y1 = env.bounds
+    spot = cfg.get("spot") or {}
+    cx, cy = (spot.get("center") or [(x0 + x1) / 2, (y0 + y1) / 2])[:2]
+    cx = min(max(float(cx) - 3.0, x0 + 8.0), x1 - 8.0)  # a little towards the approach side
+    tx, ty = cx, float(cy) + 1.0  # look-at point: just beside the slot
+    px, py, pz = cx, y1 + 4.0, 20.0  # high above the open side: steep view, over lamps and vans
+    yaw = math.atan2(ty - py, tx - px)
+    pitch = math.atan2(pz, math.hypot(tx - px, ty - py))
+    return f"""
+    <model name="cam_record"><static>true</static><pose>{_f(px, py, pz, 0, pitch, yaw)}</pose>
+      <link name="link"><sensor name="record" type="camera">
+        <update_rate>{rate}</update_rate><always_on>true</always_on>
+        <camera><horizontal_fov>1.45</horizontal_fov><image><width>1280</width><height>720</height></image>
+          <clip><near>0.3</near><far>200</far></clip>
+          <save enabled="true"><path>{out_dir}</path></save></camera>
+      </sensor></link>
+    </model>"""
+
+
+def build_world(scenario: str, repo: str | None = None, lidar: bool = False, record: str = "") -> str:
     add_repo_to_path(repo)
     from src.common.utils import SCENARIO_DIR
     from src.environment.parking_env import ParkingEnv
@@ -881,8 +904,10 @@ def build_world(scenario: str, repo: str | None = None, lidar: bool = False) -> 
     from parking_gz.scene_dressing import skyline
     models.append(skyline(env.bounds, env.bounds[1] - 0.2 - 2.5 - 7.0, theme))
     models.append(ego_vehicle(env.start, p, lidar=lidar))
+    if record:
+        models.append(record_camera(env, cfg, record))
     sensors = ('<plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">'
-               "<render_engine>ogre2</render_engine></plugin>") if lidar else ""
+               "<render_engine>ogre2</render_engine></plugin>") if (lidar or record) else ""
 
     return f"""<?xml version="1.0"?>
 <sdf version="1.10">
