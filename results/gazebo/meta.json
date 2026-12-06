@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-06 11:18",
+  "machine": "x86_64",
+  "system": "Linux 6.6.87.2-microsoft-standard-WSL2",
+  "python": "3.12.3",
+  "scenarios": [
+    "parallel_easy",
+    "parallel_medium",
+    "parallel_hard",
+    "perpendicular_easy",
+    "perpendicular_medium",
+    "perpendicular_hard"
+  ],
+  "planners": [
+    "hybrid_astar_c2f",
+    "rrt_star"
+  ],
+  "seeds": 5,
+  "worlds": [
+    "2d",
+    "gz1",
+    "gz2"
+  ],
+  "lidar_model": "realistic",
+  "gpu": "d3d12"
+}
