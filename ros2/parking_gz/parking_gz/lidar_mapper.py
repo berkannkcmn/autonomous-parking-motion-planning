@@ -136,11 +136,17 @@ class LidarMapper(Node):
         # how often a car-height (obstacle band) point was seen in each cell, over all scans
         self.band_hits = np.zeros((self.ny, self.nx), np.uint16)
         self.low_hits = np.zeros((self.ny, self.nx), np.uint8)  # scans with low-obstacle points (_confirm_low)
+        # diagnostics: PARKING_MAPPER_DEBUG_REGION="x0,x1,y0,y1" logs every scan that puts obstacle
+        # points into that world region (-> debug_region.json next to the maps)
+        reg = os.environ.get("PARKING_MAPPER_DEBUG_REGION", "")
+        self.debug_region = tuple(map(float, reg.split(","))) if reg else None
+        self.debug_hits: list[dict] = []
         self.sticky = int(self.declare_parameter("sticky_hits", STICKY_HITS).value)
         self.voxels: dict[int, tuple[int, int]] = {}  # key -> (class, hits)
         self.vox_keys = np.zeros(0, np.int64)
         self.vox_cls = np.zeros(0, np.int8)
-        self.odom: deque = deque(maxlen=600)  # (t, x, y, yaw)
+        self.odom: deque = deque(maxlen=600)  # (t, x, y, yaw, z, quaternion xyzw)
+        self.pending: list = []  # (t, args) of scans waiting for the odometry of their time
         self.trajectory: list[tuple[float, float]] = []
         self.n_scans = 0
         self.t_last_grid = self.t_last_cloud = self.t_last_save = -1e9
@@ -176,19 +182,48 @@ class LidarMapper(Node):
         p = msg.pose.pose.position
         x, y = p.x, p.y
         # full 3D pose: body pitch / roll move far ground points up or down (0.5 deg at 10 m = 9 cm)
-        self.odom.append((t, x, y, yaw, p.z, _rot_quat(q.x, q.y, q.z, q.w)))
+        self.odom.append((t, x, y, yaw, p.z, (q.x, q.y, q.z, q.w)))
         if not self.trajectory or math.hypot(x - self.trajectory[-1][0], y - self.trajectory[-1][1]) > 0.1:
             self.trajectory.append((x, y))
+        # scans that arrived before the odometry of their own time: process them now
+        if self.pending:
+            ready = sorted((p for p in self.pending if p[0] <= t), key=lambda p: p[0])
+            self.pending = [p for p in self.pending if p[0] > t]
+            for _, args in ready:
+                self._on_cloud(*args)
 
     def _pose_at(self, t: float):
-        if not self.odom:
+        """Ego pose AT the scan time, interpolated between the odometry samples around it
+        (position linear, orientation nlerp). None if t is not bracketed (within 0.2 s): taking
+        the nearest sample instead put scans 0.06-0.16 s off when the odometry was still queued
+        -- at 1.5 m/s that drew walls 10-20 cm too close."""
+        if not self.odom or self.odom[-1][0] < t or self.odom[0][0] > t:
             return None
-        best = min(self.odom, key=lambda o: abs(o[0] - t))
-        return best if abs(best[0] - t) < 0.2 else None
+        k = len(self.odom) - 1
+        while k > 0 and self.odom[k - 1][0] > t:
+            k -= 1
+        b = self.odom[k]
+        a = self.odom[k - 1] if k > 0 else b
+        if b[0] - a[0] > 0.2 or t - a[0] > 0.2:
+            return None
+        s = 0.0 if b[0] == a[0] else (t - a[0]) / (b[0] - a[0])
+        qa, qb = np.array(a[5]), np.array(b[5])
+        if np.dot(qa, qb) < 0:
+            qb = -qb
+        q = (1 - s) * qa + s * qb
+        q /= np.linalg.norm(q)
+        yaw = math.atan2(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[1] ** 2 + q[2] ** 2))
+        lerp = lambda i: a[i] + s * (b[i] - a[i])  # noqa: E731
+        return (t, lerp(1), lerp(2), yaw, lerp(4), _rot_quat(*q))
 
     def _on_cloud(self, msg: PointCloud2, name: str, mount, mount_yaw: float, near_cover: float, pub,
                   model: ReturnModel | None = None) -> None:
         t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        if self.odom and self.odom[-1][0] < t:
+            # the odometry of this instant is still queued: wait for it (at most a few scans)
+            if len(self.pending) < 20:
+                self.pending.append((t, (msg, name, mount, mount_yaw, near_cover, pub, model)))
+            return
         pose = self._pose_at(t)
         if pose is None:
             return
@@ -233,6 +268,19 @@ class LidarMapper(Node):
         wx, wy, wz = wx[finite], wy[finite], wz[finite]
         cls = np.where(ground, CLASS_GROUND, np.where(wz <= HIGH_Z, CLASS_OBST, CLASS_HIGH)).astype(np.int8)
         cls = self._confirm_low(wx, wy, wz, cls)
+        if self.debug_region is not None:  # diagnostics: who puts obstacle points into a region?
+            dx0, dx1, dy0, dy1 = self.debug_region
+            sel = (cls == CLASS_OBST) & (wx > dx0) & (wx < dx1) & (wy > dy0) & (wy < dy1)
+            if sel.any():
+                prev = self.odom[-2] if len(self.odom) > 1 else pose
+                v = math.hypot(self.odom[-1][1] - prev[1], self.odom[-1][2] - prev[2]) / max(
+                    self.odom[-1][0] - prev[0], 1e-3)
+                self.debug_hits.append({
+                    "t": round(t, 3), "sensor": name, "n": int(sel.sum()), "dt_pose": round(t - pose[0], 4),
+                    "y_min": round(float(wy[sel].min()), 3), "y_max": round(float(wy[sel].max()), 3),
+                    "z_min": round(float(wz[sel].min()), 3), "z_max": round(float(wz[sel].max()), 3),
+                    "ego": [round(pose[1], 2), round(pose[2], 2), round(math.degrees(pose[3]), 1)],
+                    "speed": round(v, 2)})
         self._update_grid(sx, sy, wx, wy, wz, cls, near_cover)
         self._update_voxels(wx, wy, wz, cls)
         self.n_scans += 1
@@ -468,6 +516,8 @@ class LidarMapper(Node):
                                 resolution=self.res)
             self._save_png(metrics)
             self._save_ply()
+            if self.debug_region is not None:
+                (self.out / "debug_region.json").write_text(json.dumps(self.debug_hits, indent=0))
         except Exception as exc:  # noqa: BLE001 -- never kill the mapper because of a plot
             self.get_logger().warn(f"saving failed: {exc}")
 
