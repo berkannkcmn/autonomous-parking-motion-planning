@@ -45,6 +45,8 @@ göre değil. Bütün koşular tek bilgisayarda ve sırayla yapıldı (WSL2 Ubun
 
 ### 3.1 Başarı oranı
 
+![Başarı oranı](figures/gazebo_basari.png)
+
 | Senaryo | Hybrid A\*: 2D | Seviye 1 | LiDAR | RRT\*: 2D | Seviye 1 | LiDAR |
 |---|---|---|---|---|---|---|
 | parallel_easy | 100 | 100 | 100 | 100 | 100 | 100 |
@@ -79,6 +81,8 @@ Hiçbir koşuda çarpışma olmadı. Bütün başarısızlıklar "yol bulunamad�
 Planlama süreleri senaryo başına medyandır. Gazebo'da bir koşudaki **bütün** planlamaların toplamıdır: ilk plan,
 yeniden planlamalar ve yol bulunamadığında yapılan tekrar denemeler. Sürüş süresi simülasyon zamanıdır.
 
+![Planlama süresi](figures/gazebo_planlama.png)
+
 | Senaryo | Planlayıcı | Planlama (ms) 2D / S1 / LiDAR | Sürüş (s) 2D / S1 / LiDAR |
 |---|---|---|---|
 | parallel_easy | Hybrid A\* | 38 / 75 / 203 | 21.2 / 21.1 / 21.5 |
@@ -93,6 +97,14 @@ yeniden planlamalar ve yol bulunamadığında yapılan tekrar denemeler. Sürü�
 | perpendicular_easy | RRT\* | 3095 / 3747 / 17889 | 40.2 / 43.6 / 60.8 |
 | perpendicular_medium | RRT\* | 2593 / 3341 / 11033 | 42.0 / 45.2 / 51.6 |
 | perpendicular_hard | RRT\* | 2077 / 2512 / 5304 | 43.4 / 45.7 / 45.0 |
+
+### 3.4 Aracın gözünden bir koşu
+
+Paralel park, yalnızca LiDAR haritasıyla. Gri bilinmeyen, beyaz boş, siyah engel alan; mavi tavan, turuncu ön
+köşe, mor arka köşe LiDAR noktaları; yeşil plan, ince kırmızı çizgi sürülen iz, sarı hedef. Araç park yerini
+uzaktan göremiyor (ilk kare): boşluk ve komşu araçlar yaklaştıkça haritada beliriyor, plan buna göre düzeltiliyor.
+
+![LiDAR haritası, dört an](figures/gazebo_harita.png)
 
 ## 4. Bulgular
 
@@ -161,7 +173,11 @@ nedeniyle süreler koşudan koşuya değişiyor.
 source /opt/ros/jazzy/setup.bash && source ~/ros2_ws/install/setup.bash
 ros2 run parking_gz gz_experiments --seeds 5                   # ~1.5 saat; kaldığı yerden devam eder
 ros2 run parking_gz gz_experiments --summarize-only --out <klasör>
+ros2 run parking_gz report_figures --runs results/gazebo/runs.csv --out docs/figures [--map-run <kayıt klasörü>]
 ```
+
+Videolar (`ros2/parking_gz/README.md`, "Video kaydı"): üstte 3B sahne, altta aracın LiDAR haritası, vites/hız ve
+manevra aşaması. Büyük video dosyaları repoya konmuyor; README'deki küçük GIF bunlardan üretildi.
 
 Çıktılar: `runs.csv` (koşu başına bir satır), `summary.csv`, `summary.md`, `meta.json`, ayrıca her Gazebo
 koşusunun logu. Her koşunun sürülen yolu ve planları `~/parking_gz_results/runs/` altında JSON olarak bulunur.

@@ -1,5 +1,10 @@
 # parking_gz — Gazebo Harmonic / ROS 2 Jazzy ön yüzü
 
+![Paralel park, yalnızca LiDAR haritasıyla (4× hızlı)](media/paralel_park_lidar.gif)
+
+*Üstte Gazebo sahnesi, altta aracın gözünden LiDAR haritası (gri bilinmiyor, beyaz boş, siyah engel; yeşil plan,
+sarı hedef). Sonuçlar: [`docs/gazebo_dogrulama.md`](../../docs/gazebo_dogrulama.md).*
+
 `autonomous-parking-motion-planning` reposundaki planlayıcıları ve Pure Pursuit kontrolcüsünü
 Gazebo'da fizik motoruyla sürülen bir Ackermann araç üzerinde çalıştırır. Repodaki 2D kod
 **değiştirilmez**, kütüphane olarak kullanılır (repo yolu: `$PARKING_REPO`, yoksa bu paketin içinde
@@ -155,6 +160,25 @@ Argümanlar: `scenario`, `planner` (hybrid_astar | hybrid_astar_c2f | rrt_star |
 Koşu sonunda log'da tek satırlık sonuç yazılır:
 `RESULT SUCCESS | pos err … | yaw err … | collision … | min clearance … | RMS tracking … | gear changes …`
 Başarı ölçütü `run_experiments.py` ile aynıdır: gerçek ayak iziyle çarpışma yok, son poz 0.1 m / 3°.
+
+## Video kaydı
+
+```bash
+# 1) koşu sırasında: sabit kayıt kamerası + harita anlık görüntüleri (0.2 s'de bir)
+R=~/parking_gz_work/rec/paralel; mkdir -p $R/frames $R/snaps
+PARKING_MAPPER_SNAPSHOTS=$R/snaps ros2 launch parking_gz park.launch.py scenario:=<yaml> obstacles:=lidar record:=$R/frames &
+ros2 run parking_gz record_video --grab $R/frames      # kareleri simülasyon zamanıyla kaydeder
+cp <logdaki "trace:" dosyası> $R/trace.json
+# 2) sonra: tek koşunun videosu / birkaç koşudan başlık ve sonuç kartlı sunum videosu / README GIF'i
+ros2 run parking_gz record_video $R paralel.mp4 --title "Paralel park"
+ros2 run parking_gz record_video --compile sunum.mp4 --part $R "Paralel park" --part <...> "Dik park" \
+    --results results/gazebo/runs.csv
+ros2 run parking_gz make_gif paralel.mp4 media/paralel_park_lidar.gif
+```
+
+Video: üstte 3B sahne, manevra aşaması (yaklaşma, geri manevra, park tamamlandı…); altta aracın haritası,
+canlı LiDAR noktaları, plan, sürülen iz, vites ve hız. Aşamalar araç pozlarından ve izdeki olaylardan
+(yol kapandı, acil durma) çıkarılır. Büyük videolar repoya konmaz.
 
 ## Rastgele ortamlar
 
