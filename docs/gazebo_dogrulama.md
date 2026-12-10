@@ -61,18 +61,18 @@ Hiçbir koşuda çarpışma olmadı. Bütün başarısızlıklar "yol bulunamad�
 
 | Senaryo | Planlayıcı | Konum hatası (cm) 2D / S1 / LiDAR | Yönelim hatası (°) 2D / S1 / LiDAR | Vites değişimi 2D / S1 / LiDAR | Min. mesafe (m) 2D / S1 / LiDAR |
 |---|---|---|---|---|---|
-| parallel_easy | Hybrid A\* | 0.7 / 0.6 / 1.2 | 0.20 / 0.15 / 0.15 | 1.2 / 1.2 / 1.2 | 0.20 / 0.20 / 0.21 |
-| parallel_medium | Hybrid A\* | 0.8 / 1.4 / 0.9 | 0.35 / 0.27 / 0.20 | 1.6 / 1.6 / 1.8 | 0.19 / 0.18 / 0.18 |
-| parallel_hard | Hybrid A\* | 0.6 / 1.7 / 1.6 | 0.19 / 0.07 / 0.14 | 3.6 / 3.6 / 3.6 | 0.13 / 0.13 / 0.13 |
-| perpendicular_easy | Hybrid A\* | 0.1 / 0.7 / 0.4 | 0.04 / 0.03 / 0.03 | 1.0 / 1.0 / 1.0 | 0.25 / 0.25 / 0.25 |
-| perpendicular_medium | Hybrid A\* | 0.2 / 0.8 / 0.6 | 0.05 / 0.04 / 0.02 | 1.0 / 1.0 / 1.0 | 0.25 / 0.23 / 0.17 |
-| perpendicular_hard | Hybrid A\* | 1.8 / 0.7 / 0.7 | 0.03 / 0.01 / 0.01 | 1.0 / 1.0 / 1.0 | 0.18 / 0.18 / 0.17 |
-| parallel_easy | RRT\* | 1.2 / 0.9 / 0.7 | 0.30 / 0.05 / 0.04 | 1.4 / 1.4 / 1.6 | 0.19 / 0.19 / 0.17 |
-| parallel_medium | RRT\* | 1.3 / 0.9 / 1.1 | 0.28 / 0.03 / 0.05 | 1.8 / 1.8 / 1.8 | 0.19 / 0.19 / 0.19 |
-| parallel_hard | RRT\* | 0.9 / 1.0 / 2.0 | 0.45 / 0.14 / 0.04 | 4.7 / 4.7 / 6.0 | 0.14 / 0.14 / 0.06 |
-| perpendicular_easy | RRT\* | 1.4 / 0.9 / 1.0 | 0.44 / 0.32 / 0.47 | 1.0 / 1.0 / 1.0 | 0.22 / 0.24 / 0.23 |
-| perpendicular_medium | RRT\* | 1.1 / 1.0 / 0.9 | 0.45 / 0.44 / 0.39 | 1.2 / 1.2 / 1.4 | 0.21 / 0.22 / 0.20 |
-| perpendicular_hard | RRT\* | 1.5 / 1.3 / 1.4 | 0.40 / 0.35 / 0.27 | 2.0 / 2.0 / 1.6 | 0.17 / 0.16 / 0.16 |
+| parallel_easy | Hybrid A\* | 0.7 / 0.6 / 0.7 | 0.20 / 0.15 / 0.14 | 1.2 / 1.2 / 1.2 | 0.20 / 0.20 / 0.20 |
+| parallel_medium | Hybrid A\* | 0.8 / 1.4 / 1.1 | 0.35 / 0.27 / 0.23 | 1.6 / 1.6 / 1.8 | 0.19 / 0.18 / 0.18 |
+| parallel_hard | Hybrid A\* | 0.6 / 1.7 / 1.5 | 0.19 / 0.07 / 0.31 | 3.6 / 3.6 / 5.8 | 0.13 / 0.13 / 0.14 |
+| perpendicular_easy | Hybrid A\* | 0.1 / 0.7 / 0.8 | 0.04 / 0.03 / 0.04 | 1.0 / 1.0 / 1.0 | 0.25 / 0.25 / 0.23 |
+| perpendicular_medium | Hybrid A\* | 0.2 / 0.8 / 0.6 | 0.05 / 0.04 / 0.03 | 1.0 / 1.0 / 1.0 | 0.25 / 0.23 / 0.17 |
+| perpendicular_hard | Hybrid A\* | 1.8 / 0.7 / 1.2 | 0.03 / 0.01 / 0.03 | 1.0 / 1.0 / 1.0 | 0.18 / 0.18 / 0.17 |
+| parallel_easy | RRT\* | 1.2 / 0.9 / 0.7 | 0.30 / 0.05 / 0.02 | 1.4 / 1.4 / 1.6 | 0.19 / 0.19 / 0.19 |
+| parallel_medium | RRT\* | 1.3 / 0.9 / 1.1 | 0.28 / 0.03 / 0.05 | 1.8 / 1.8 / 2.0 | 0.19 / 0.19 / 0.18 |
+| parallel_hard | RRT\* | 0.9 / 1.0 / 0.3 | 0.45 / 0.14 / 0.24 | 4.7 / 4.7 / 6.0 | 0.14 / 0.14 / 0.16 |
+| perpendicular_easy | RRT\* | 1.4 / 0.9 / 0.7 | 0.44 / 0.32 / 0.31 | 1.0 / 1.0 / 1.0 | 0.22 / 0.24 / 0.14 |
+| perpendicular_medium | RRT\* | 1.1 / 1.0 / 1.2 | 0.45 / 0.44 / 0.37 | 1.2 / 1.2 / 1.4 | 0.21 / 0.22 / 0.20 |
+| perpendicular_hard | RRT\* | 1.5 / 1.3 / 1.4 | 0.40 / 0.35 / 0.30 | 2.0 / 2.0 / 1.8 | 0.17 / 0.16 / 0.19 |
 
 ### 3.3 Planlama ve sürüş süresi
 
@@ -81,18 +81,18 @@ yeniden planlamalar ve yol bulunamadığında yapılan tekrar denemeler. Sürü�
 
 | Senaryo | Planlayıcı | Planlama (ms) 2D / S1 / LiDAR | Sürüş (s) 2D / S1 / LiDAR |
 |---|---|---|---|
-| parallel_easy | Hybrid A\* | 38 / 75 / 164 | 21.2 / 21.1 / 21.5 |
-| parallel_medium | Hybrid A\* | 171 / 203 / 117 | 21.8 / 21.8 / 22.9 |
-| parallel_hard | Hybrid A\* | 148 / 209 / 761 | 25.9 / 25.7 / 27.8 |
-| perpendicular_easy | Hybrid A\* | 212 / 437 / 627 | 34.7 / 34.8 / 35.1 |
-| perpendicular_medium | Hybrid A\* | 224 / 429 / 526 | 33.4 / 33.5 / 33.8 |
-| perpendicular_hard | Hybrid A\* | 191 / 388 / 515 | 32.6 / 32.8 / 32.8 |
-| parallel_easy | RRT\* | 2538 / 2950 / 4880 | 21.3 / 23.7 / 27.8 |
-| parallel_medium | RRT\* | 1281 / 1530 / 1968 | 22.3 / 24.0 / 26.1 |
-| parallel_hard | RRT\* | 457 / 2319 / 25404 | 27.8 / 29.1 / 52.4 |
-| perpendicular_easy | RRT\* | 3095 / 3747 / 8634 | 40.2 / 43.6 / 52.4 |
-| perpendicular_medium | RRT\* | 2593 / 3341 / 7045 | 42.0 / 45.2 / 48.0 |
-| perpendicular_hard | RRT\* | 2077 / 2512 / 7173 | 43.4 / 45.7 / 51.1 |
+| parallel_easy | Hybrid A\* | 38 / 75 / 203 | 21.2 / 21.1 / 21.5 |
+| parallel_medium | Hybrid A\* | 171 / 203 / 153 | 21.8 / 21.8 / 22.9 |
+| parallel_hard | Hybrid A\* | 148 / 209 / 1235 | 25.9 / 25.7 / 35.5 |
+| perpendicular_easy | Hybrid A\* | 212 / 437 / 860 | 34.7 / 34.8 / 35.3 |
+| perpendicular_medium | Hybrid A\* | 224 / 429 / 711 | 33.4 / 33.5 / 34.1 |
+| perpendicular_hard | Hybrid A\* | 191 / 388 / 818 | 32.6 / 32.8 / 34.2 |
+| parallel_easy | RRT\* | 2538 / 2950 / 5797 | 21.3 / 23.7 / 30.0 |
+| parallel_medium | RRT\* | 1281 / 1530 / 5173 | 22.3 / 24.0 / 29.0 |
+| parallel_hard | RRT\* | 457 / 2319 / 26210 | 27.8 / 29.1 / 38.3 |
+| perpendicular_easy | RRT\* | 3095 / 3747 / 17889 | 40.2 / 43.6 / 60.8 |
+| perpendicular_medium | RRT\* | 2593 / 3341 / 11033 | 42.0 / 45.2 / 51.6 |
+| perpendicular_hard | RRT\* | 2077 / 2512 / 5304 | 43.4 / 45.7 / 45.0 |
 
 ## 4. Bulgular
 
@@ -105,7 +105,8 @@ vardığı sonuçlar gerçekçi bir araç modeli için de geçerli.
 **2. Hybrid A\* yalnızca sensörle de çalışıyor.** LiDAR ile Hybrid A\* yine 30/30 başarılı, çarpışma yok.
 Engellere mesafe çoğunlukla aynı kalıyor; bir senaryoda 0.25'ten 0.17 m'ye iniyor, ama 0.10 m güvenlik payının
 üstünde. Bedel planlama süresinde: harita doldukça yol kapanıp yeniden planlandığı için toplam planlama 2D'nin
-1–5 katı, ama hâlâ bir saniyenin altında (medyan 0.1–0.8 s).
+1–8 katı, ama medyan 0.15–1.2 s. En dar senaryoda (`parallel_hard`) araç harita netleştikçe manevrasını
+düzelttiği için vites değişimi 3.6'dan 5.8'e, sürüş süresi 26'dan 36 s'ye çıkıyor.
 
 **3. RRT\* sensörle zayıflıyor, özellikle dar paralel parkta.** RRT\*, `parallel_hard`'da (boşluk = 1.3 × araç
 boyu) 2D'de ve Seviye 1'de 3/5 başarılı; LiDAR ile **1/5**. Ek başarısızlıkların (seed 3 ve 4) sebebi şu:
@@ -114,7 +115,7 @@ boyu) 2D'de ve Seviye 1'de 3/5 başarılı; LiDAR ile **1/5**. Ek başarısızl�
 - RRT\* zaten bu senaryoda sınırda (2D'de de 2/5 başarısız). Ayrıca daha geniş dönüşlerle planlıyor (`curvature_scale = 0.9`).
 - Sonuçta daralan boşlukta zaman sınırı içinde yol bulamıyor.
 
-Hybrid A\* aynı haritada sorunsuz. LiDAR ile RRT\*'ın planlama süreleri de 2–3 kat artıyor (medyan 2–9 s).
+Hybrid A\* aynı haritada sorunsuz. LiDAR ile RRT\*'ın planlama süreleri de 2–5 kat artıyor (medyan 5–18 s).
 Bu, README'deki "Hybrid A\* dar senaryolarda daha güvenilir" bulgusunu destekliyor ve gerçekçi algıda farkın
 büyüdüğünü gösteriyor.
 
@@ -122,6 +123,24 @@ büyüdüğünü gösteriyor.
 Sebebi, engellerin simülasyondan okunması ve düğümün ek işleri; algoritma aynı. Başarısız RRT\* koşularında
 Gazebo süresi 8–27 saniyeye çıkıyor, çünkü düğüm yol bulamayınca vazgeçmeden önce (30 s simülasyon zamanı)
 tekrar deniyor. 2D'de ise tek deneme yapılıyor.
+
+**5. Haritalama hatası bulundu ve düzeltildi.** İlk LiDAR koşularından sonra, video kaydı sırasında bir dik park
+senaryosu üç kez "hedef dolu" diye başarısız oldu. Sebep: haritalama her LiDAR taramasını zamanca en yakın konum
+kaydıyla eşliyordu. Bilgisayar yüklüyken taramanın anına ait konum henüz gelmemiş oluyor, 0.06–0.16 s önceki konum
+kullanılıyordu. 1.5 m/s'de bu, engellerin haritaya 10–20 cm kaymış çizilmesi demek. Düzeltmeden sonra tarama
+kendi anının konum kaydını bekliyor ve konum iki kayıt arasından hesaplanıyor (`lidar_mapper._pose_at`). LiDAR
+koşuları düzeltmeden sonra yeniden yapıldı; tablolardaki LiDAR değerleri yeni koşulardır. Düzeltmenin etkisi:
+
+| | Düzeltmeden önce | Düzeltmeden sonra |
+|---|---|---|
+| Başarı (Hybrid A\* / RRT\*) | 30/30 / 26/30 | 30/30 / 26/30 |
+| RRT\* `parallel_hard` min. mesafe | 0.06 m | 0.16 m |
+| Konumun tarama zamanından sapması | 0.16 s'ye kadar | 0 s |
+
+Başarı oranları değişmedi, çünkü bu deneyde bilgisayar ek yük altında değildi ve hata nadiren ortaya çıkıyordu.
+Ama aracın engele en çok yaklaştığı durum belirgin şekilde düzeldi. Planlama süreleri yeni koşularda biraz daha
+uzun; tarama, konum kaydını beklediği için haritaya birkaç milisaniye geç giriyor ve RRT\*'ın rastgele yapısı
+nedeniyle süreler koşudan koşuya değişiyor.
 
 ## 5. Sınırlılıklar
 
