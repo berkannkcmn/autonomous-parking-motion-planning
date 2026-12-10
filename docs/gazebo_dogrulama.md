@@ -101,8 +101,9 @@ yeniden planlamalar ve yol bulunamadığında yapılan tekrar denemeler. Sürü�
 ### 3.4 Aracın gözünden bir koşu
 
 Paralel park, yalnızca LiDAR haritasıyla. Gri bilinmeyen, beyaz boş, siyah engel alan; mavi tavan, turuncu ön
-köşe, mor arka köşe LiDAR noktaları; yeşil plan, ince kırmızı çizgi sürülen iz, sarı hedef. Araç park yerini
-uzaktan göremiyor (ilk kare): boşluk ve komşu araçlar yaklaştıkça haritada beliriyor, plan buna göre düzeltiliyor.
+köşe, mor arka köşe LiDAR noktaları; yeşil plan, ince kırmızı çizgi sürülen iz, sarı hedef. Hedef park yerinin
+konumu araca verilir (boş yer tespiti yapılmaz), çevresi verilmez: uzaktan bilinmiyor (ilk kare), boşluk ve
+komşu araçlar yaklaştıkça haritada beliriyor, plan buna göre düzeltiliyor.
 
 ![LiDAR haritası, dört an](figures/gazebo_harita.png)
 

@@ -341,8 +341,8 @@ def compile_video(out: Path, parts: list[tuple[Path, str]], runs_csv: Path | Non
                                  ("Gazebo fizik simülasyonu  ·  yalnızca araçtaki LiDAR'larla", 28, False)], 4.0),
                    out, (W, H))
     for (d, title), g in zip(parts, gens):
-        _, k = _write(card((W, H), [(title, 54, True), ("Araç park yerini bilmeden uzaktan gelir;", 28, False),
-                                    ("haritayı LiDAR ile kendisi çıkarır ve park eder.", 28, False)], 2.5),
+        _, k = _write(card((W, H), [(title, 54, True), ("Hedef park yerinin konumu verilir; çevresi bilinmez.", 28, False),
+                                    ("Araç engelleri LiDAR ile kendisi haritalar ve park eder.", 28, False)], 2.5),
                       out, (W, H), vw)
         _, m = _write(g, out, (W, H), vw)
         n += k + m
