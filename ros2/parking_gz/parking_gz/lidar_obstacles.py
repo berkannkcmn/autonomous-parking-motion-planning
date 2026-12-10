@@ -90,6 +90,27 @@ class LidarGridObstacles:
         with self._lock:
             self._latest = msg
 
+    def known_fraction(self, poly) -> float:
+        """Share of the newest grid's cells inside ``poly`` that have been observed (not -1)."""
+        import shapely
+        with self._lock:
+            msg = self._latest
+        if msg is None:
+            return 0.0
+        info = msg.info
+        data = np.asarray(msg.data, dtype=np.int8).reshape(info.height, info.width)
+        ox, oy, res = info.origin.position.x, info.origin.position.y, info.resolution
+        x0, y0, x1, y1 = poly.bounds
+        i0, i1 = max(0, int((x0 - ox) / res)), min(info.width, int((x1 - ox) / res) + 1)
+        j0, j1 = max(0, int((y0 - oy) / res)), min(info.height, int((y1 - oy) / res) + 1)
+        if i1 <= i0 or j1 <= j0:
+            return 0.0
+        xs, ys = np.meshgrid(ox + (np.arange(i0, i1) + 0.5) * res, oy + (np.arange(j0, j1) + 0.5) * res)
+        inside = shapely.contains_xy(poly, xs, ys)
+        if not inside.any():
+            return 0.0
+        return float((data[j0:j1, i0:i1][inside] >= 0).mean())
+
     def start(self, on_change) -> None:
         def loop() -> None:
             seen_stamp = None

@@ -62,6 +62,11 @@ FREE_MAX_Z = 0.6
 # Lidar beams pass under high cars (SUV/pickup ground clearance 0.3-0.5 m) and hit the ground
 # beneath/behind them; without this rule those many ground rays outvote the body hits.
 STICKY_HITS = 2
+# ... unless the cell is then seen free this many times in a row without a single new hit
+# (virtual scan: the closest car-height return of its azimuth bin lies beyond it): something
+# that was there has gone -- a pedestrian or a car that drove away. An occasional body hit (the
+# beams under a high car) resets the count, so parked cars stay sticky.
+STICKY_RELEASE = 10
 # Virtual-scan free space (default): per azimuth bin, free only up to the closest car-height point.
 N_BINS = 720
 # Closer than this even the lowest beam (-30 deg from 1.9 m) passes above LOW_OBSTACLE_Z, so a
@@ -150,6 +155,8 @@ class LidarMapper(Node):
         self.last_scan: dict[str, np.ndarray] = {}
         self.t_last_snap = -1e9
         self.sticky = int(self.declare_parameter("sticky_hits", STICKY_HITS).value)
+        self.sticky_release = int(self.declare_parameter("sticky_release", STICKY_RELEASE).value)
+        self.free_streak = np.zeros((self.ny, self.nx), np.uint16)  # free sightings since the last hit
         self.voxels: dict[int, tuple[int, int]] = {}  # key -> (class, hits)
         self.vox_keys = np.zeros(0, np.int64)
         self.vox_cls = np.zeros(0, np.int8)
@@ -424,7 +431,14 @@ class LidarMapper(Node):
     def _apply(self, hit_flat: np.ndarray, free_flat: np.ndarray) -> None:
         bh = self.band_hits.reshape(-1)
         bh[hit_flat] = np.minimum(bh[hit_flat].astype(np.uint32) + 1, 65535).astype(np.uint16)
+        fs = self.free_streak.reshape(-1)
+        fs[hit_flat] = 0
         if self.sticky > 0:  # something car-high was seen here: ground seen UNDER it does not clear it
+            stuck = free_flat[bh[free_flat] >= self.sticky]
+            if self.sticky_release > 0 and len(stuck):
+                fs[stuck] = np.minimum(fs[stuck].astype(np.uint32) + 1, 65535).astype(np.uint16)
+                gone = stuck[fs[stuck] >= self.sticky_release]
+                bh[gone] = 0  # it has left: clear normally from now on
             free_flat = free_flat[bh[free_flat] < self.sticky]
         self.low_hits.reshape(-1)[free_flat] = 0  # seen free: a low obstacle must be confirmed anew
         g = self.logodds.reshape(-1)
@@ -510,7 +524,7 @@ class LidarMapper(Node):
         truly_free = inside & ~near
         return {
             "scenario": self.scenario, "scans": self.n_scans, "free_max_z": self.free_max_z,
-            "sticky_hits": self.sticky, "free_rule": self.free_rule, "scans_per_sensor": dict(self.scans_per_sensor),
+            "sticky_hits": self.sticky, "sticky_release": self.sticky_release,"free_rule": self.free_rule, "scans_per_sensor": dict(self.scans_per_sensor),
             "lidar_model": self.lidar_model,
             "returns_kept": round(self.returns_kept["kept"] / max(self.returns_kept["in"], 1), 4)
             if self.lidar_model == "realistic" else 1.0,

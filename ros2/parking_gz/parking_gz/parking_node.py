@@ -65,6 +65,23 @@ class ParkingNode(Node):
     MAP_WARMUP = 1.5  # [s] (wall) of lidar mapping before the first plan (lidar mode)
     LIDAR_COARSE_MIN_CLEARANCE = 0.10  # [m] coarse-to-fine clearance gate on lidar maps (see __init__)
     MAX_TIME = 600.0  # [s] give up (sim time)
+    # Goal refinement (lidar mode): the goal handed to the car is the painted spot; if the measured gap puts an
+    # obstacle closer than GOAL_CLEAR_MIN to the goal footprint (a neighbour over the line), the
+    # goal moves to the middle of the measured gap -- along the street for parallel spots, sideways
+    # for perpendicular / angled ones -- by at most GOAL_SHIFT_MAX, until the car is GOAL_FREEZE m away.
+    GOAL_CLEAR_MIN = 0.30  # [m]
+    GOAL_SHIFT_MAX = 1.0  # [m]
+    GOAL_IMBALANCE = 0.20  # [m] ahead/behind gaps must differ by more (a neighbour over the line)
+    GOAL_FREEZE = 2.5  # [m]
+    GOAL_REACH = 3.0  # [m] how far beyond the footprint neighbours are looked for
+    GOAL_KNOWN = 0.9  # share of the measured strip that must have been seen (unknown counts as free)
+    GOAL_STABLE = 2.0  # [s] sim time the same shift must be measured (a moving car / person is not a neighbour)
+    # Yielding: after an emergency stop the car waits for the path to clear (a pedestrian crossing,
+    # a car pulling out) and drives on with the SAME plan once it has been clear for YIELD_CLEAR s;
+    # only if it stays blocked for YIELD_MAX s (something that does not move) does it re-plan.
+    # Re-planning at once put the moving obstacle into the search: 20 s without a path.
+    YIELD_CLEAR = 1.0  # [s]
+    YIELD_MAX = 8.0  # [s]
 
     def __init__(self) -> None:
         super().__init__("parking_node")
@@ -108,6 +125,12 @@ class ParkingNode(Node):
         self.goal_labels = {"nose_in": ("nose-in", "tail-in"), "tail_in": ("tail-in", "nose-in")}.get(
             kind, ("scenario goal", "flipped goal"))
         self.goal = self.task.goal  # the goal in use (may become the flipped one)
+        self.base_goal = self.task.goal  # the scenario goal, possibly refined (_refine_goal)
+        self.goal_shift = 0.0
+        self.goal_log: list = []  # (sim time, goal) whenever the goal in use changes (video)
+        self._shift_candidate = (0.0, 0.0)  # (shift, sim time since which it has been measured)
+        self.t_yield: float | None = None  # sim time of the emergency stop being waited out
+        self.t_clear: float | None = None  # since when the path has been clear while yielding
         self.params = self.task.params
         self.planner = PLANNERS[self.planner_name](seed=seed)
         self.source = gp("obstacle_source").value
@@ -267,6 +290,7 @@ class ParkingNode(Node):
                 return
             self._publish_scene()
             self.t_start = now
+            self._refine_goal(now, state, replan=False)
             self._replan("initial", state)
             return
         if now - (self.t_start or now) > self.MAX_TIME:
@@ -275,6 +299,23 @@ class ParkingNode(Node):
             self._finish(now)
             return
 
+        if changed and self._refine_goal(now, state):
+            return
+        if self.mode == "yielding":
+            self._send(0.0, self.last_cmd[1])
+            if self._imminent_obstacle(state) or self._remaining_blocked(state):
+                self.t_clear = None
+            elif self.t_clear is None:
+                self.t_clear = now
+            if self.t_clear is not None and now - self.t_clear >= self.YIELD_CLEAR:
+                self.get_logger().info(f"path clear again after {now - self.t_yield:.1f} s -> driving on")
+                self.events.append((round(now, 3), "resume"))
+                self.controller.reset()
+                self.mode = "driving"
+            elif now - self.t_yield > self.YIELD_MAX:
+                self.get_logger().warn(f"still blocked after {self.YIELD_MAX:.0f} s -> re-plan")
+                self._replan("blocked_yield", state)
+            return
         if self.mode == "waiting_path":
             self._send(0.0, self.last_cmd[1])
             if self.t_waiting is None:
@@ -293,11 +334,10 @@ class ParkingNode(Node):
             self.estops += 1
             self.events.append((round(now, 3), "estop"))
             self.get_logger().warn("EMERGENCY STOP: live lidar points on the next "
-                                   f"{self.ESTOP_LOOKAHEAD} m of the path -> wait for the map, then re-plan")
+                                   f"{self.ESTOP_LOOKAHEAD} m of the path -> yield (wait for it to clear)")
             self._send(0.0, self.last_cmd[1])
             self.controller.reset()
-            self.mode = "waiting_path"
-            self.t_retry = now  # re-plan on the next map update (or after RETRY_PERIOD)
+            self.mode, self.t_yield, self.t_clear = "yielding", now, None
             return
         if changed and self._remaining_blocked(state):
             self.events.append((round(now, 3), "blocked"))
@@ -408,6 +448,66 @@ class ParkingNode(Node):
         finally:
             env.safety_margin = old
 
+    def _goal_gaps(self, goal):
+        """Free distance ahead of / behind the goal footprint along the refining axis u, in the
+        planning map (inf = nothing within GOAL_REACH). Returns (ahead, behind, u, measured strip)."""
+        import numpy as np
+        from shapely.geometry import Polygon
+        p = self.params
+        x, y, yaw = goal
+        c = np.array([x + p.center_offset * math.cos(yaw), y + p.center_offset * math.sin(yaw)])
+        if self.task.scenario_type == "parallel":  # neighbours in front / behind
+            u, half_u, half_v = np.array([math.cos(yaw), math.sin(yaw)]), p.length / 2, p.width / 2
+        else:  # neighbours left / right
+            u, half_u, half_v = np.array([-math.sin(yaw), math.cos(yaw)]), p.width / 2, p.length / 2
+        v = np.array([-u[1], u[0]])
+        hu, hv = half_u + self.GOAL_REACH, half_v - 0.05
+        strip = Polygon([c + a * hu * u + b * hv * v for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
+        ahead = behind = math.inf
+        for poly in self.env.obstacles:
+            if not poly.intersects(strip):
+                continue
+            inter = poly.intersection(strip)
+            for g in getattr(inter, "geoms", [inter]):
+                if g.is_empty or not hasattr(g, "exterior"):
+                    continue
+                s = (np.asarray(g.exterior.coords) - c) @ u
+                if ((np.array(g.centroid.coords[0]) - c) @ u) > 0:
+                    ahead = min(ahead, float(s.min()) - half_u)
+                else:
+                    behind = min(behind, float(-s.max()) - half_u)
+        return ahead, behind, (float(u[0]), float(u[1])), strip
+
+    def _refine_goal(self, now: float, state, replan: bool = True) -> bool:
+        """Centre the goal in the measured gap if a neighbour is too close (see GOAL_CLEAR_MIN).
+        Always measured from the scenario's goal, so repeated map updates never accumulate.
+        Returns True if it re-planned."""
+        if self.source != "lidar" or self.env is None:
+            return False
+        if math.hypot(state[0] - self.base_goal[0], state[1] - self.base_goal[1]) < self.GOAL_FREEZE:
+            return False
+        from parking_gz.goal_select import refine_shift
+        ahead, behind, u, strip = self._goal_gaps(self.task.goal)
+        if self.lidar.known_fraction(strip) < self.GOAL_KNOWN:
+            self._shift_candidate = (self.goal_shift, now)
+            return False  # not seen well enough: unknown cells would count as free room
+        shift = refine_shift(ahead, behind, self.GOAL_CLEAR_MIN, self.GOAL_IMBALANCE, self.GOAL_SHIFT_MAX)
+        if abs(shift - self._shift_candidate[0]) >= 0.05:
+            self._shift_candidate = (shift, now)
+        if now - self._shift_candidate[1] < self.GOAL_STABLE or abs(shift - self.goal_shift) < 0.05:
+            return False
+        gx, gy, gyaw = self.task.goal
+        self.base_goal = (gx + shift * u[0], gy + shift * u[1], gyaw)
+        self.goal_shift = shift
+        self.events.append((round(now, 3), "goal_shift", round(shift, 3)))
+        self.get_logger().warn(f"GOAL REFINED: measured gap ahead {ahead:.2f} m / behind {behind:.2f} m of the "
+                               f"given goal -> goal moved {shift:+.2f} m to the middle of the gap")
+        if replan and self.mode in ("driving", "waiting_path"):
+            self._send(0.0, self.last_cmd[1])
+            self._replan("goal_refined", state)
+            return True
+        return False
+
     def _advance_ref_idx(self, state, window: int = 80) -> None:
         hi = min(len(self.ref), self.ref_idx + window)
         best = min(range(self.ref_idx, hi), key=lambda i: math.hypot(self.ref[i][0] - state[0],
@@ -433,7 +533,7 @@ class ParkingNode(Node):
         margin, old = self._plan_margin(start), env.safety_margin
         env.safety_margin = margin
         try:  # always from the scenario's goal: the choice nose-in / tail-in is made anew each time
-            best, options = plan_best(self.planner, start, self.task.goal, env, self.goal_labels, self.goal_auto,
+            best, options = plan_best(self.planner, start, self.base_goal, env, self.goal_labels, self.goal_auto,
                                       self.smooth_path if self.smooth else None, self.M)
         finally:
             env.safety_margin = old
@@ -446,10 +546,12 @@ class ParkingNode(Node):
             self.mode = "waiting_path"
             return
         path = best.path
-        if best.goal != self.goal:  # switched between nose-in and tail-in
+        if best.goal != self.goal:  # switched between nose-in and tail-in, or refined
             self.goal = best.goal
             env.set_goal(best.goal)
             self._publish_scene()
+        if not self.goal_log or self.goal_log[-1][1] != list(self.goal):
+            self.goal_log.append((round(self._now(), 3), [round(v, 4) for v in self.goal]))
         self.ref, self.ref_idx, self.mode, self.t_waiting = path, 0, "driving", None
         self.plan_margin = margin  # the margin this path was planned with (see _remaining_blocked)
         self.plan_log.append((reason, tuple(start), margin, path, round(self._now(), 3)))
@@ -486,6 +588,7 @@ class ParkingNode(Node):
             + f" | collision {self.collided} | min clearance {M.min_clearance_along(self.driven, env):.2f} m"
             + f" | RMS tracking {rms:.3f} m (last plan) | gear changes {M.gear_changes(self.driven)}"
             + f" | time {now - (self.t_start or now):.1f} s (sim) | replans {n_re}, planning {plan_ms:.0f} ms total"
+            + (f" | goal refined {self.goal_shift:+.2f} m" if self.goal_shift else "")
             + f" | obstacles: {self.source}"
             + (f" (unknown = {self.unknown_policy}, emergency stops {self.estops})" if self.source == "lidar" else ""))
         self._save_trace(ok, env)
@@ -508,6 +611,7 @@ class ParkingNode(Node):
                 "plans": [{"reason": r, "start": [round(v, 4) for v in s], "margin": m, "t": tp,
                            "path": [[round(v, 4) for v in q] for q in path]} for r, s, m, path, tp in self.plan_log],
                 "events": self.events,
+                "goals": self.goal_log, "goal_given": list(self.task.goal), "goal_shift": self.goal_shift,
                 "world": [list(map(list, p.exterior.coords)) for p in env.obstacles if hasattr(p, "exterior")],
             }))
             self.get_logger().info(f"trace: {f}")

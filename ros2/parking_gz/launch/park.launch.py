@@ -123,7 +123,9 @@ def _setup(context):
             else float(cfg["start_delay"]),
         }],
     )
-    actions += [gz, bridge, node, RegisterEventHandler(OnProcessExit(target_action=gz, on_exit=[Shutdown()]))]
+    traffic = Node(package="parking_gz", executable="traffic", output="screen",
+                   parameters=[{"use_sim_time": True, "scenario": cfg["scenario"], "world_name": "parking"}])
+    actions += [gz, bridge, node, traffic, RegisterEventHandler(OnProcessExit(target_action=gz, on_exit=[Shutdown()]))]
     if lidar:
         actions.append(Node(package="parking_gz", executable="lidar_mapper", output="screen",
                             parameters=[{"use_sim_time": True, "scenario": cfg["scenario"], "repo": cfg["repo"],

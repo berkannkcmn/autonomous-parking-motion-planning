@@ -32,6 +32,7 @@ setup(
             "gz_experiments = parking_gz.gz_experiments:main",
             "record_video = parking_gz.record_video:main",
             "report_figures = parking_gz.report_figures:main",
-            "make_gif = parking_gz.make_gif:main",        ],
+            "make_gif = parking_gz.make_gif:main",
+            "traffic = parking_gz.traffic:main",        ],
     },
 )

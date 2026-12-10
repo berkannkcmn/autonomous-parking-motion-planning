@@ -23,6 +23,21 @@ OPTION_TIME_LIMIT = 10.0
 ALT_BUDGET_FACTOR, ALT_BUDGET_MIN = 2.0, 1.0  # budget of the alternative once one option has a path
 
 
+def refine_shift(ahead: float, behind: float, clear_min: float = 0.30, imbalance: float = 0.20,
+                 max_shift: float = 1.0) -> float:
+    """Shift [m] of the goal along the refining axis (+ = towards "ahead") from the measured free
+    gaps ahead of / behind its footprint (inf = none seen). Zero when both sides keep clear_min
+    or the gaps differ by less than ``imbalance`` (a narrow but centred spot); otherwise the goal
+    moves to the middle of the gap, or -- one neighbour only -- just clear of it (clear_min + 0.1)."""
+    if min(ahead, behind) >= clear_min or abs(ahead - behind) < imbalance:
+        return 0.0
+    if math.isinf(ahead) or math.isinf(behind):
+        shift = -(clear_min + 0.1 - ahead) if math.isinf(behind) else clear_min + 0.1 - behind
+    else:
+        shift = (ahead - behind) / 2
+    return max(-max_shift, min(max_shift, shift))
+
+
 def flipped_goal(goal: tuple[float, float, float], center_offset: float) -> tuple[float, float, float]:
     """Same slot, opposite heading: keep the body centre, flip the yaw."""
     x, y, yaw = goal

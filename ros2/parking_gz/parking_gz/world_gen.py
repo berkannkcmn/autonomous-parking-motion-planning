@@ -233,6 +233,22 @@ def decor_vehicle(name: str, v: dict, assets: Path, x: float, y: float, yaw: flo
     </model>"""
 
 
+PEDESTRIAN_MESH = "https://fuel.gazebosim.org/1.0/openrobotics/models/walking%20person/3/files/meshes/walking.dae"
+CLOTHES_REFLECTIVITY = 0.5
+
+
+def pedestrian(name: str, x: float, y: float, yaw: float) -> str:
+    """A person (Fuel "Walking Person", posed mid-step, not animated) colliding as a 0.28 m
+    cylinder; static and moved by the traffic node (set_pose)."""
+    return f"""
+    <model name="{name}"><static>true</static><pose>{_f(x, y, 0, 0, 0, yaw)}</pose>
+      <link name="link">
+        <collision name="col"><pose>0 0 0.9 0 0 0</pose><geometry><cylinder><radius>0.28</radius><length>1.8</length></cylinder></geometry></collision>
+        <visual name="body"><geometry><mesh><uri>{PEDESTRIAN_MESH}</uri></mesh></geometry>{_retro(CLOTHES_REFLECTIVITY)}</visual>
+      </link>
+    </model>"""
+
+
 def polygon_obstacle(i: int, points: list[list[float]], height: float = 1.0) -> str:
     pts = "".join(f"<point>{_f(x, y)}</point>" for x, y in points)
     geom = f"<geometry><polyline>{pts}<height>{height}</height></polyline></geometry>"
@@ -896,6 +912,9 @@ def build_world(scenario: str, repo: str | None = None, lidar: bool = False, rec
             models.append(parked_car(i, obs, p))
         else:
             models.append(polygon_obstacle(i, obs["points"], float(obs.get("height", 1.0))))
+    for k, ped in enumerate(cfg.get("pedestrians", [])):
+        x, y, yaw_deg = ped["pose"]
+        models.append(pedestrian(ped.get("name", f"pedestrian_{k}"), float(x), float(y), math.radians(float(yaw_deg))))
     models.append(goal_marker(env.goal, cfg))
     theme = pick_theme(cfg)
     light = LIGHTS[theme["light"]]

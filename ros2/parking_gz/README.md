@@ -180,6 +180,30 @@ Video: üstte 3B sahne, manevra aşaması (yaklaşma, geri manevra, park tamamla
 canlı LiDAR noktaları, plan, sürülen iz, vites ve hız. Aşamalar araç pozlarından ve izdeki olaylardan
 (yol kapandı, acil durma) çıkarılır. Büyük videolar repoya konmaz.
 
+## Hareketli ortam (`scenarios/dyn_*.yaml`, yalnızca `obstacles:=lidar`)
+
+Aniden beliren kutu yok; ortam gerçekte olduğu gibi değişir:
+
+| Senaryo | Olay | Aracın davranışı |
+|---|---|---|
+| `dyn_yaya` | yaya koridoru aracın önünden geçip iki araç arasından çıkar | acil durur, yol verir, yol 1 s açık kalınca **aynı planla** devam eder |
+| `dyn_cikan_arac` | park yerinin arkasındaki araç tam yaklaşırken çıkıp şeride girer ve uzaklaşır | durur, yeniden planlar, çıkan araç hedefin üstündeyken bekler |
+| `dyn_hedef_duzeltme` | park yerinin arkasındaki araç çizgiyi 1.1 m aşmış; verilen hedef ona 16 cm | LiDAR ile boşluğu ölçer, hedefi boşluğun ortasına kaydırır (56 cm) ve park eder |
+
+- **Trafik** (`traffic.py`): senaryodaki `movers:` (yaya: `pedestrians:`) araç yaklaşınca simülasyon
+  zamanıyla `set_pose` ile yürür; her koşuda aynı hareket. Gerçek dünya (çarpışma kontrolü) bunları
+  `pose/info` ile görür, aracın haritası yalnızca LiDAR ile.
+- **Haritada hareketli nesneler:** araç yüksekliğinde görülen hücre normalde bir daha boşaltılmaz
+  (yüksek araçların altından geçen ışınlar). Hücre, araya isabet girmeden 10 kez üst üste boş
+  görülürse (`sticky_release`) yeniden boşaltılabilir: giden yaya/araç iz bırakmaz.
+- **Yol verme:** acil durmadan sonra araç bekler; yol `YIELD_CLEAR` (1 s) açık kalınca aynı planla
+  devam eder, `YIELD_MAX` (8 s) içinde açılmazsa yeniden planlar. Hemen yeniden planlamak hareketli
+  nesneyi aramaya sokuyordu (20 s yol bulunamadı).
+- **Hedef düzeltme:** verilen hedefin önü/arkası (dik ve açılı parkta sağı/solu) haritada ölçülür.
+  Bir taraf 0.30 m'den darsa ve iki taraf en az 0.20 m farklıysa (çizgiyi aşmış komşu; ortalı ama dar
+  park yerinde değil) hedef boşluğun ortasına kaydırılır (en çok 1 m). Ölçülen şeridin %90'ı görülmüş
+  ve sonuç 2 s aynı kalmış olmalı: yarım görülmüş ya da hareket eden nesneler hedefi oynatamaz.
+
 ## Rastgele ortamlar
 
 ```bash

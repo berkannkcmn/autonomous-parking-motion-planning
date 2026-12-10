@@ -42,6 +42,28 @@ def test_flipped_goal_keeps_centre():
     assert flipped_goal(f, co) == pytest.approx(g)
 
 
+def test_refine_shift():
+    from parking_gz.goal_select import refine_shift
+    assert refine_shift(1.2, 1.3) == 0.0  # roomy
+    assert refine_shift(0.2, 0.25) == 0.0  # narrow but centred: keep the given goal
+    assert refine_shift(1.26, 0.16) == pytest.approx(0.55)  # neighbour over the line behind
+    assert refine_shift(0.1, 2.5) == pytest.approx(-1.0)  # clamped to max_shift
+    assert refine_shift(0.1, math.inf) == pytest.approx(-0.3)  # one neighbour: just clear of it
+    assert refine_shift(math.inf, 0.05) == pytest.approx(0.35)
+
+
+def test_mover_follows_path():
+    pytest.importorskip("rclpy")
+    from parking_gz.traffic import Mover
+    m = Mover({"model": "p", "path": [[0, 0], [10, 0], [10, 5]], "speed": 2.0, "accel_time": 1.0})
+    assert m.pose(0.0)[:2] == pytest.approx((0.0, 0.0))
+    assert m.pose(1.0)[0] == pytest.approx(1.0)  # ramp: v t^2 / (2 ta)
+    x, y, yaw = m.pose(6.0)  # s = 2 * (6 - 0.5) = 11 -> 1 m up the second leg
+    assert (x, y) == pytest.approx((10.0, 1.0)) and yaw == pytest.approx(math.pi / 2)
+    m.pose(100.0)
+    assert m.done
+
+
 def test_grid_to_polygons_policies():
     import numpy as np
 

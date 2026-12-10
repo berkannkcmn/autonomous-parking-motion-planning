@@ -121,18 +121,36 @@ class Run:
         self.t_last_move = t[moving[-1]] if len(moving) else math.inf
         self.success = bool(self.trace.get("success"))
 
+    def goal_at(self, t: float):
+        """The goal in use at sim time t (refined / nose-in vs tail-in changes are in the trace)."""
+        goals = self.trace.get("goals") or []
+        cur = [g for tg, g in goals if tg <= t]
+        return cur[-1] if cur else (goals[0][1] if goals else self.trace.get("goal"))
+
     def snap_index(self, t: float) -> int:
         return bisect.bisect_right(self.snap_t, t) - 1
 
     def phase(self, t: float) -> str:
         k = self.snap_index(t)
+        recent = [e for e in self.events if 0.0 <= t - e[0] <= (3.5 if e[1] == "goal_shift" else 2.5)]
+        if recent:
+            e = recent[-1]
+            if e[1] == "goal_shift":
+                return f"Park yeri ölçüldü: hedef {abs(e[2]) * 100:.0f} cm kaydırıldı"
+            if e[1] == "estop":
+                return "Acil durma: yolda engel"
+            if e[1] == "blocked":
+                return "Yeni engel görüldü: yol yeniden planlanıyor"
+            if e[1] == "resume":
+                return "Yol açıldı: aynı planla devam"
         if k < 0 or t < self.t_first_move:
             return "Plan hesaplanıyor" if self.plans and t >= self.plans[0].get("t", 0.0) - 5 else "Başlangıç"
-        recent = [e for e in self.events if 0.0 <= t - e[0] <= 2.5]
-        if recent:
-            return "Acil durma: yolda engel" if recent[-1][1] == "estop" else "Yeni engel görüldü: yol yeniden planlanıyor"
         if t > self.t_last_move + 0.6:
             return "Park tamamlandı ✓" if self.success else "Park tamamlanamadı"
+        last = [e for e in self.events if e[0] <= t and e[1] in ("estop", "blocked", "resume")]
+        if (self.gear[max(0, k - 5):k + 1] == 0).all() and last and last[-1][1] != "resume" \
+                and t - last[-1][0] <= 30.0:
+            return "Yolun açılması bekleniyor"
         gear = self.gear[max(0, k - 2):k + 1]
         g = int(gear[gear != 0][-1]) if (gear != 0).any() else 0
         reversed_before = (self.gear[:k + 1] == -1).any()
@@ -209,8 +227,12 @@ class MapPanel:
             ground = p[:, 2] == 0
             self._dots(img, self.px(p[ground, :2]), (col * 0.55).astype(np.uint8), 0)
             self._dots(img, self.px(p[~ground, :2]), col, 1)
-        if run.trace.get("goal"):
-            cv2.polylines(img, [self.px(self.footprint(run.trace["goal"]))], True, GOAL_BGR, 2, cv2.LINE_AA)
+        goal = run.goal_at(t)
+        if goal is not None:
+            given = run.trace.get("goal_given")
+            if run.trace.get("goal_shift") and given and list(goal[:2]) != list(given[:2]):
+                cv2.polylines(img, [self.px(self.footprint(given))], True, (120, 170, 190), 1, cv2.LINE_AA)
+            cv2.polylines(img, [self.px(self.footprint(goal))], True, GOAL_BGR, 2, cv2.LINE_AA)
         j = bisect.bisect_right(run.plan_t, t) - 1
         if j >= 0:
             cv2.polylines(img, [self.px(np.array(run.plans[j]["path"])[:, :2])], False, PLAN_BGR, 2, cv2.LINE_AA)
@@ -245,7 +267,9 @@ def run_frames(run_dir: Path, title: str, width_hint: int | None = None):
         phase = run.phase(t)
         txt.add(phase, (w // 2, h - 26), 30, bold=True, anchor="mb",
                 box=(30, 120, 50, 200) if phase.startswith("Park tamam") else
-                ((170, 40, 40, 210) if phase.startswith(("Yeni engel", "Acil")) else (0, 0, 0, 170)))
+                ((170, 40, 40, 210) if phase.startswith(("Yeni engel", "Acil")) else
+                 ((190, 110, 0, 215) if phase.startswith("Yolun") else
+                  ((30, 90, 170, 215) if phase.startswith("Park yeri ölçüldü") else (0, 0, 0, 170)))))
         if panel:
             mp = panel.draw(t)
             frame = np.vstack([cam, mp])
