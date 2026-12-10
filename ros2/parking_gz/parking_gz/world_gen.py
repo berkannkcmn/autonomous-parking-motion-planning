@@ -859,8 +859,9 @@ def decor_traffic(cfg: dict, bounds, kind: str) -> str:
 
 def record_camera(env, cfg: dict, out_dir: str, rate: float = 15.0) -> str:
     """Static recording camera (video of a run, headless): an oblique view over the slot from
-    the open side of the workspace, wide enough to see the approach. Frames are saved as PNG
-    into ``out_dir`` (turn them into a video with record_video.py)."""
+    the open side of the workspace, wide enough to see the approach. It publishes on
+    /record/image; ``record_video --grab <out_dir>`` saves the frames named by their sim time
+    (gz renders a camera only while someone subscribes; out_dir is unused here)."""
     x0, y0, x1, y1 = env.bounds
     spot = cfg.get("spot") or {}
     cx, cy = (spot.get("center") or [(x0 + x1) / 2, (y0 + y1) / 2])[:2]
@@ -872,10 +873,9 @@ def record_camera(env, cfg: dict, out_dir: str, rate: float = 15.0) -> str:
     return f"""
     <model name="cam_record"><static>true</static><pose>{_f(px, py, pz, 0, pitch, yaw)}</pose>
       <link name="link"><sensor name="record" type="camera">
-        <update_rate>{rate}</update_rate><always_on>true</always_on>
+        <update_rate>{rate}</update_rate><always_on>true</always_on><topic>/record/image</topic>
         <camera><horizontal_fov>1.45</horizontal_fov><image><width>1280</width><height>720</height></image>
-          <clip><near>0.3</near><far>200</far></clip>
-          <save enabled="true"><path>{out_dir}</path></save></camera>
+          <clip><near>0.3</near><far>200</far></clip></camera>
       </sensor></link>
     </model>"""
 

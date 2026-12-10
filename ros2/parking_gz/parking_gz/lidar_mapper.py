@@ -75,6 +75,7 @@ VOXEL = 0.15  # [m]
 # the accumulated 3D map (100k+ voxels) is re-sent every CLOUD_PERIOD s of sim time
 LIVE_GROUND_STEP = 4
 CLOUD_PERIOD = 5.0  # [s]
+SNAPSHOT_PERIOD = 0.2  # [s] sim time between video snapshots (PARKING_MAPPER_SNAPSHOTS)
 CLASS_GROUND, CLASS_OBST, CLASS_HIGH = 0, 1, 2
 
 
@@ -141,6 +142,13 @@ class LidarMapper(Node):
         reg = os.environ.get("PARKING_MAPPER_DEBUG_REGION", "")
         self.debug_region = tuple(map(float, reg.split(","))) if reg else None
         self.debug_hits: list[dict] = []
+        # video: PARKING_MAPPER_SNAPSHOTS=<dir> writes the map, the latest scan of every sensor and
+        # the ego pose every SNAPSHOT_PERIOD s of sim time (compose_video draws "the car's view")
+        self.snap_dir = os.environ.get("PARKING_MAPPER_SNAPSHOTS", "")
+        if self.snap_dir:
+            Path(self.snap_dir).mkdir(parents=True, exist_ok=True)
+        self.last_scan: dict[str, np.ndarray] = {}
+        self.t_last_snap = -1e9
         self.sticky = int(self.declare_parameter("sticky_hits", STICKY_HITS).value)
         self.voxels: dict[int, tuple[int, int]] = {}  # key -> (class, hits)
         self.vox_keys = np.zeros(0, np.int64)
@@ -283,6 +291,12 @@ class LidarMapper(Node):
                     "speed": round(v, 2)})
         self._update_grid(sx, sy, wx, wy, wz, cls, near_cover)
         self._update_voxels(wx, wy, wz, cls)
+        if self.snap_dir:
+            keep = (cls != CLASS_GROUND) | (np.arange(len(cls)) % 3 == 0)  # every obstacle, 1/3 of the ground
+            self.last_scan[name] = np.column_stack([wx[keep], wy[keep], cls[keep]]).astype(np.float32)
+            if t - self.t_last_snap >= SNAPSHOT_PERIOD - 1e-3:
+                self.t_last_snap = t
+                self._snapshot(t, pose)
         self.n_scans += 1
         self.scans_per_sensor[name] += 1
         self.proc_ms.append((time.perf_counter() - t0) * 1000)
@@ -303,6 +317,24 @@ class LidarMapper(Node):
         if t - self.t_last_save >= self.save_period:
             self.t_last_save = t
             self.save()
+
+    def _snapshot(self, t: float, pose) -> None:
+        """Map (workspace + 3 m), latest scan per sensor and ego pose at sim time t -> npz."""
+        x0, y0, x1, y1 = self.truth.bounds
+        i0, j0 = self._cells(np.array([x0 - 3.0]), np.array([y0 - 3.0]))
+        i1, j1 = self._cells(np.array([x1 + 3.0]), np.array([y1 + 3.0]))
+        if not (len(i0) and len(i1)):
+            return
+        lo = self.logodds[j0[0]:j1[0] + 1, i0[0]:i1[0] + 1]
+        occ = np.where(lo == 0, -1, np.round(100.0 / (1.0 + np.exp(-lo)))).astype(np.int8)
+        names = sorted(self.last_scan)
+        pts = np.vstack([np.column_stack([s, np.full(len(s), k, np.float32)])
+                         for k, s in ((names.index(n), self.last_scan[n]) for n in names)]) if names else np.zeros((0, 4))
+        np.savez_compressed(
+            Path(self.snap_dir) / f"snap_{t:09.3f}.npz", t=t, occ=occ, res=self.res,
+            origin=np.array([self.origin[0] + i0[0] * self.res, self.origin[1] + j0[0] * self.res]),
+            pts=pts.astype(np.float32), sensors=np.array(names), pose=np.array([pose[1], pose[2], pose[3]]),
+            bounds=np.array(self.truth.bounds))
 
     # ------------------------------------------------------------------ mapping
     def _confirm_low(self, wx, wy, wz, cls) -> np.ndarray:

@@ -184,7 +184,8 @@ class ParkingNode(Node):
         self.last_cmd = (0.0, 0.0)
         self.replans: list[tuple[str, float, bool]] = []  # (reason, planning ms, success)
         self.plan_margin = self.task.safety_margin
-        self.plan_log: list = []  # (reason, start pose, margin, path) of every plan, for the trace
+        self.plan_log: list = []  # (reason, start pose, margin, path, sim time) of every plan, for the trace
+        self.events: list = []  # (sim time, kind) -- emergency stops, blocked paths, failed plans (video)
         self.get_logger().info(f"obstacles from: {self.source}")
         self.create_timer(self.dt, self._tick)
 
@@ -290,6 +291,7 @@ class ParkingNode(Node):
         # ---- driving
         if self.lidar is not None and self._imminent_obstacle(state):
             self.estops += 1
+            self.events.append((round(now, 3), "estop"))
             self.get_logger().warn("EMERGENCY STOP: live lidar points on the next "
                                    f"{self.ESTOP_LOOKAHEAD} m of the path -> wait for the map, then re-plan")
             self._send(0.0, self.last_cmd[1])
@@ -298,6 +300,7 @@ class ParkingNode(Node):
             self.t_retry = now  # re-plan on the next map update (or after RETRY_PERIOD)
             return
         if changed and self._remaining_blocked(state):
+            self.events.append((round(now, 3), "blocked"))
             self.get_logger().warn("path blocked by a changed obstacle -> stop and re-plan")
             self._send(0.0, self.last_cmd[1])
             self._replan("path_blocked", state)
@@ -449,7 +452,7 @@ class ParkingNode(Node):
             self._publish_scene()
         self.ref, self.ref_idx, self.mode, self.t_waiting = path, 0, "driving", None
         self.plan_margin = margin  # the margin this path was planned with (see _remaining_blocked)
-        self.plan_log.append((reason, tuple(start), margin, path))
+        self.plan_log.append((reason, tuple(start), margin, path, round(self._now(), 3)))
         self.controller.reset()
         relaxed = f", start margin relaxed to {margin:.2f} m" if margin < old else ""
         choice = f" | chose {best.label} ({describe(options)})" if self.goal_auto else ""
@@ -502,8 +505,9 @@ class ParkingNode(Node):
             f.write_text(json.dumps({
                 "scenario": str(self.task.name), "obstacles": self.source, "success": ok, "fail_reason": self.fail_reason,
                 "goal": list(self.goal), "driven": [[round(v, 4) for v in d] for d in self.driven],
-                "plans": [{"reason": r, "start": [round(v, 4) for v in s], "margin": m,
-                           "path": [[round(v, 4) for v in q] for q in path]} for r, s, m, path in self.plan_log],
+                "plans": [{"reason": r, "start": [round(v, 4) for v in s], "margin": m, "t": tp,
+                           "path": [[round(v, 4) for v in q] for q in path]} for r, s, m, path, tp in self.plan_log],
+                "events": self.events,
                 "world": [list(map(list, p.exterior.coords)) for p in env.obstacles if hasattr(p, "exterior")],
             }))
             self.get_logger().info(f"trace: {f}")
