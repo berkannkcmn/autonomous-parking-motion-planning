@@ -117,6 +117,31 @@ parkta tek hamlede ileri giriş, en küçük dönüş yarıçapıyla aracın ön
 
 ![Üç park tipinde manevra](figures/gazebo_manevra.png)
 
+### 3.6 Yeni ortamlarla doğrulama (2026-12-11)
+
+Hiç kullanılmamış seed'lerle üretilen rastgele ortamlar (`gen_random`, seed 7–9), yalnızca LiDAR ile,
+Hybrid A\* (kaba→ince):
+
+| Ortam | Koşu | Sonuç |
+|---|---|---|
+| Paralel, seed 7 (boşluk 1.54) | 6 | 5 başarılı, **1 çarpışma** (ilk koşu, aşağıda) |
+| Paralel, seed 8 (1.42) / seed 9 (1.42) | 1 / 1 | başarılı (2.1 / 1.5 cm) |
+| Dik, seed 7 (park yeri 1.43 × en) | 1 | başarılı (1.0 cm) |
+| Açılı, seed 7 (1.55 × en) | 1 | başarılı (1.5 cm) |
+
+**Çarpışmanın nedeni takip, plan değil.** Son plan doğruydu: boşluğu geç, ~65° ile geri gir, düzleş,
+kısa ileri düzeltme. Geri girişte aracın yönü plandan sürekli 15–20° geride kaldı. Pure Pursuit konumu
+izliyor, yönü doğrudan düzeltmiyor; tam kilitli geri dönüşte bu fark kapanmadı. Araç park yerine ~33° eğik
+girdi, sağ arka köşesi kaldırım çizgisini 3 cm geçti. Bu bir tekrarlanabilirlik sorunu da gösteriyor: aynı
+ortam LiDAR haritasının zamanlamasına göre farklı planlarla sürülüyor ve 6 koşunun yalnızca birinde bu
+durum oluştu.
+
+**Önlem:** araç izlediği yol parçasından 0.3 m ya da 10° fazla saparsa durup bulunduğu yerden yeniden
+planlıyor (`parking_node.py`, `OFF_PATH_*`). Çarpışan koşunun kaydı üzerinde kural, ileri kısmın sonunda
+(0.30 m yan sapma) devreye girerdi: çarpışmadan 26 s önce, kaldırımdan uzakta. Kural eklendikten sonraki
+13 koşunun (bu tablo ve bölüm 3.4'teki altı kayıt) hiçbirinde devreye girmedi, hiçbirinde çarpışma olmadı.
+Yani kuralın normal sürüşü bozmadığı görüldü; çarpışmayı canlıda önlediği ise henüz gözlenmedi.
+
 ## 4. Bulgular
 
 **1. 2D sonuçları fizikte tutuyor.** Tam bilgiyle (Seviye 1) başarı oranları 2D ile **birebir aynı**: Hybrid A\*

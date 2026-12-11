@@ -224,6 +224,11 @@ Aniden beliren kutu yok; ortam gerçekte olduğu gibi değişir:
 - **Yol verme:** acil durmadan sonra araç bekler; yol `YIELD_CLEAR` (2 s; 1 s'de yürüyen yaya rota bölgesinden bir an çıkınca araç kalkıp yeniden duruyordu) açık kalınca aynı planla
   devam eder, `YIELD_MAX` (8 s) içinde açılmazsa yeniden planlar. Hemen yeniden planlamak hareketli
   nesneyi aramaya sokuyordu (20 s yol bulunamadı).
+- **Yoldan sapma:** araç izlediği yol parçasından `OFF_PATH_LAT` (0.3 m) ya da `OFF_PATH_YAW` (10°)
+  fazla saparsa durur ve bulunduğu yerden yeniden planlar (her planın ilk 1 m'si hariç). Yeni bir
+  rastgele paralel ortamda (seed 7) bir koşuda geri girişte yön plandan 15–20° geride kaldı, araç
+  park yerine ~33° eğik girip kaldırıma 3 cm taştı. Kayıt üzerinde kural, çarpışmadan 26 s önce,
+  kaldırımdan uzakta devreye girerdi.
 - **Hedef düzeltme:** verilen hedefin önü/arkası (dik ve açılı parkta sağı/solu) haritada ölçülür.
   Bir taraf 0.30 m'den darsa ve iki taraf en az 0.20 m farklıysa (çizgiyi aşmış komşu; ortalı ama dar
   park yerinde değil) hedef boşluğun ortasına kaydırılır (en çok 1 m). Ölçülen şeridin %90'ı görülmüş

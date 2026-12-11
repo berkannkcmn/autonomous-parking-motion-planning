@@ -157,6 +157,8 @@ class Run:
                 return "Yeni engel görüldü: yol yeniden planlanıyor"
             if e[1] == "resume":
                 return "Yol açıldı: aynı planla devam"
+            if e[1] == "off_path":
+                return "Yoldan sapıldı: buradan yeniden planlanıyor"
         if k < 0 or t < self.t_first_move:
             return "Plan hesaplanıyor" if self.plans and t >= self.plans[0].get("t", 0.0) - 5 else "Başlangıç"
         if t > self.t_last_move + 0.6:
@@ -285,7 +287,7 @@ def run_frames(run_dir: Path, title: str, width_hint: int | None = None, fast: f
         phase = run.phase(t)
         txt.add(phase, (w // 2, h - 26), 30, bold=True, anchor="mb",
                 box=(30, 120, 50, 200) if phase.startswith("Park tamam") else
-                ((170, 40, 40, 210) if phase.startswith(("Yeni engel", "Acil")) else
+                ((170, 40, 40, 210) if phase.startswith(("Yeni engel", "Acil", "Yoldan sapıldı")) else
                  ((190, 110, 0, 215) if phase.startswith("Yolun") else
                   ((30, 90, 170, 215) if phase.startswith("Park yeri ölçüldü") else (0, 0, 0, 170)))))
         if panel:

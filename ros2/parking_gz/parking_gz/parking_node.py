@@ -82,6 +82,14 @@ class ParkingNode(Node):
     # Re-planning at once put the moving obstacle into the search: 20 s without a path.
     YIELD_CLEAR = 2.0  # [s] (1 s: a walking pedestrian briefly outside the path zone -> start, stop again)
     YIELD_MAX = 8.0  # [s]
+    # Off-path re-plan: if the car is more than OFF_PATH_LAT from the closest point of the active
+    # segment, or its heading differs from the path's by more than OFF_PATH_YAW, it stops and
+    # re-plans from where it is. Seen (random parallel layout, seed 7): reversing into the slot at
+    # full lock the heading lagged the plan by 15-20 deg, the car entered at ~33 deg and touched
+    # the curb. Checked only after OFF_PATH_GRACE m driven on a plan (the controller converges).
+    OFF_PATH_LAT = 0.30  # [m]
+    OFF_PATH_YAW = math.radians(10.0)
+    OFF_PATH_GRACE = 1.0  # [m]
 
     def __init__(self) -> None:
         super().__init__("parking_node")
@@ -197,6 +205,7 @@ class ParkingNode(Node):
         self.mode = "wait_world"  # wait_world -> driving <-> waiting_path -> done
         self.state: tuple[float, float, float] | None = None
         self.ref = None
+        self.plan_dist = 0.0
         self.ref_idx = 0
         self.driven: list[tuple[float, float, float, int]] = []
         self.driven_msg = PathMsg()
@@ -351,9 +360,21 @@ class ParkingNode(Node):
         # standing still (v == 0, e.g. while switching gear) keeps the previous direction,
         # otherwise every stop in reverse would count as two extra gear changes
         direction = (1 if v > 0 else -1) if v != 0 else (self.driven[-1][3] if self.driven else self.ref[0][3])
+        if self.driven:
+            self.plan_dist += math.hypot(state[0] - self.driven[-1][0], state[1] - self.driven[-1][1])
         self.driven.append((*state, direction))
         self._append_driven(state)
         self._advance_ref_idx(state)
+        off = self._off_path(state)
+        if off is not None and not self._eval_env().is_collision(state, margin=0.0):
+            lat, dyaw = off
+            self.events.append((round(now, 3), "off_path"))
+            self.get_logger().warn(f"OFF PATH: {lat:.2f} m / {math.degrees(dyaw):.1f} deg from the plan "
+                                   f"(limits {self.OFF_PATH_LAT} m / {math.degrees(self.OFF_PATH_YAW):.0f} deg) "
+                                   "-> stop and re-plan from here")
+            self._send(0.0, self.last_cmd[1])
+            self._replan("off_path", state)
+            return
 
         if self._eval_env().is_collision(state, margin=0.0):
             self.collided = True
@@ -512,6 +533,21 @@ class ParkingNode(Node):
             return True
         return False
 
+    def _off_path(self, state):
+        """(lateral, heading error) if the car is off the active path segment beyond the limits
+        (see OFF_PATH_*), else None. Compared with the controller's closest point on its current
+        segment: a path that doubles back (gear change) cannot match the wrong leg."""
+        if self.plan_dist < self.OFF_PATH_GRACE:
+            return None
+        segs = getattr(self.controller, "_segments", None)
+        k, i = getattr(self.controller, "_seg", 0), getattr(self.controller, "_idx", 0)
+        if not segs or k >= len(segs) or len(segs[k]) == 0:
+            return None
+        x, y, yaw = segs[k][min(i, len(segs[k]) - 1)]
+        lat = math.hypot(state[0] - x, state[1] - y)
+        dyaw = abs(math.atan2(math.sin(state[2] - yaw), math.cos(state[2] - yaw)))
+        return (lat, dyaw) if lat > self.OFF_PATH_LAT or dyaw > self.OFF_PATH_YAW else None
+
     def _advance_ref_idx(self, state, window: int = 80) -> None:
         hi = min(len(self.ref), self.ref_idx + window)
         best = min(range(self.ref_idx, hi), key=lambda i: math.hypot(self.ref[i][0] - state[0],
@@ -557,6 +593,7 @@ class ParkingNode(Node):
         if not self.goal_log or self.goal_log[-1][1] != list(self.goal):
             self.goal_log.append((round(self._now(), 3), [round(v, 4) for v in self.goal]))
         self.ref, self.ref_idx, self.mode, self.t_waiting = path, 0, "driving", None
+        self.plan_dist = 0.0  # distance driven on this plan (OFF_PATH_GRACE)
         self.plan_margin = margin  # the margin this path was planned with (see _remaining_blocked)
         self.plan_log.append((reason, tuple(start), margin, path, round(self._now(), 3)))
         self.controller.reset()
