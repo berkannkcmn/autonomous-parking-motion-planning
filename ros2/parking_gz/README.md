@@ -186,7 +186,7 @@ Aniden beliren kutu yok; ortam gerçekte olduğu gibi değişir:
 
 | Senaryo | Olay | Aracın davranışı |
 |---|---|---|
-| `dyn_yaya` | yaya koridoru aracın önünden geçip iki araç arasından çıkar | acil durur, yol verir, yol 1 s açık kalınca **aynı planla** devam eder |
+| `dyn_yaya` | yaya koridoru aracın önünden geçip iki araç arasından çıkar | acil durur, yol verir, yol 2 s açık kalınca **aynı planla** devam eder |
 | `dyn_cikan_arac` | park yerinin arkasındaki araç tam yaklaşırken çıkıp şeride girer ve uzaklaşır | durur, yeniden planlar, çıkan araç hedefin üstündeyken bekler |
 | `dyn_hedef_duzeltme` | park yerinin arkasındaki araç çizgiyi 1.1 m aşmış; verilen hedef ona 16 cm | LiDAR ile boşluğu ölçer, hedefi boşluğun ortasına kaydırır (56 cm) ve park eder |
 
@@ -196,7 +196,7 @@ Aniden beliren kutu yok; ortam gerçekte olduğu gibi değişir:
 - **Haritada hareketli nesneler:** araç yüksekliğinde görülen hücre normalde bir daha boşaltılmaz
   (yüksek araçların altından geçen ışınlar). Hücre, araya isabet girmeden 10 kez üst üste boş
   görülürse (`sticky_release`) yeniden boşaltılabilir: giden yaya/araç iz bırakmaz.
-- **Yol verme:** acil durmadan sonra araç bekler; yol `YIELD_CLEAR` (1 s) açık kalınca aynı planla
+- **Yol verme:** acil durmadan sonra araç bekler; yol `YIELD_CLEAR` (2 s; 1 s'de yürüyen yaya rota bölgesinden bir an çıkınca araç kalkıp yeniden duruyordu) açık kalınca aynı planla
   devam eder, `YIELD_MAX` (8 s) içinde açılmazsa yeniden planlar. Hemen yeniden planlamak hareketli
   nesneyi aramaya sokuyordu (20 s yol bulunamadı).
 - **Hedef düzeltme:** verilen hedefin önü/arkası (dik ve açılı parkta sağı/solu) haritada ölçülür.

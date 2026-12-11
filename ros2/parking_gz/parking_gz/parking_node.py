@@ -80,7 +80,7 @@ class ParkingNode(Node):
     # a car pulling out) and drives on with the SAME plan once it has been clear for YIELD_CLEAR s;
     # only if it stays blocked for YIELD_MAX s (something that does not move) does it re-plan.
     # Re-planning at once put the moving obstacle into the search: 20 s without a path.
-    YIELD_CLEAR = 1.0  # [s]
+    YIELD_CLEAR = 2.0  # [s] (1 s: a walking pedestrian briefly outside the path zone -> start, stop again)
     YIELD_MAX = 8.0  # [s]
 
     def __init__(self) -> None:
