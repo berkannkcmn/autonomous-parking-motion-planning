@@ -171,7 +171,7 @@ ros2 run parking_gz record_video --grab $R/frames      # kareleri simülasyon za
 cp <logdaki "trace:" dosyası> $R/trace.json
 # 2) sonra: tek koşunun videosu / birkaç koşudan başlık ve sonuç kartlı sunum videosu / README GIF'i
 ros2 run parking_gz record_video $R paralel.mp4 --title "Paralel park"
-ros2 run parking_gz record_video --compile sunum.mp4 --fast 5 --clip arama_kare.mp4 \
+ros2 run parking_gz record_video --compile sunum.mp4 --clip arama_kare.mp4 \
     --part $R "Paralel park" --part <...> "Dik park" --end-clip basarisizlik_kare.mp4 \
     --results results/gazebo/runs.csv
 ros2 run parking_gz make_gif paralel.mp4 media/paralel_park_lidar.gif
@@ -195,8 +195,8 @@ ros2 run parking_gz planner_comparison parallel_hard 0 basarisizlik.mp4 \
 çıkan bağlantıların çoğu çarptığı için 3000 denemede yalnızca birkaç dal eklenir.
 
 `--clip` ile verilen video açılış kartından hemen sonra, `--end-clip` ile verilen sonuç kartından hemen
-önce eklenir (klipler kendi hızlarında oynar). `--fast 5`, koşuların sakin kısımlarını 5 kat hızlı
-oynatır ve ekranda "×5 hızlı" yazar; olayların (acil durma, yol kapandı, devam, hedef kaydırma) ve
+önce eklenir (klipler kendi hızlarında oynar). Varsayılan olarak her şey gerçek hızdadır; isteğe bağlı
+`--fast 5`, koşuların sakin kısımlarını 5 kat hızlı oynatır ve ekranda "×5 hızlı" yazar; olayların (acil durma, yol kapandı, devam, hedef kaydırma) ve
 vites değişimlerinin 1 s öncesinden 2.5 s sonrasına kadar ve parkın son 2 saniyesi gerçek hızdadır. `search_animation` planlayıcıyı
 değiştirmez: bir `plan` çağrısı boyunca düğümleri kaydeder. 2D paralel senaryolar 30–70 adımda
 çözüldüğü için ağaç küçük kalır; animasyon için dik park senaryoları daha uygun.
