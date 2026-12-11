@@ -357,7 +357,10 @@ class ParkingNode(Node):
 
         if self._eval_env().is_collision(state, margin=0.0):
             self.collided = True
-            self.get_logger().warn(f"COLLISION at x={state[0]:.2f} y={state[1]:.2f}")
+            fp = self.vehicle_polygon(state, self.params, 0.0)
+            hit = [f"{n} {tuple(round(v, 2) for v in p.bounds)}" for n, p in
+                   getattr(self._eval_env(), "truth_named", []) if p.intersects(fp)]
+            self.get_logger().warn(f"COLLISION at x={state[0]:.2f} y={state[1]:.2f} with {hit or 'workspace bounds'}")
             self._finish(now)
         elif self.controller.is_finished(state, self.ref):
             self._finish(now)
@@ -389,6 +392,7 @@ class ParkingNode(Node):
     def _on_truth_change(self, obstacles) -> None:
         """Lidar mode: the real world, used only to judge collisions and the result."""
         env = self._make_env(poly for _, poly in obstacles)
+        env.truth_named = list(obstacles)  # (name, polygon): which model a collision was with
         with self._pending_lock:
             self._pending_truth = env
 

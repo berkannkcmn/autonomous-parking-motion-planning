@@ -130,10 +130,10 @@ Visualization Manager:
     - Class: rviz_default_plugins/Path
       Name: Planned path
       Enabled: true
-      Color: 0; 220; 120
+      Color: 0; 230; 255
       Line Style: Billboards
-      Line Width: 0.05
-      Alpha: 0.9
+      Line Width: 0.12
+      Alpha: 1
       Topic:
         Value: /parking/planned_path
         Durability Policy: Transient Local

@@ -233,18 +233,29 @@ def decor_vehicle(name: str, v: dict, assets: Path, x: float, y: float, yaw: flo
     </model>"""
 
 
-PEDESTRIAN_MESH = "https://fuel.gazebosim.org/1.0/openrobotics/models/walking%20person/3/files/meshes/walking.dae"
-CLOTHES_REFLECTIVITY = 0.5
+PEDESTRIAN_MESH = "https://fuel.gazebosim.org/1.0/mingfei/models/actor/1/files/meshes/walk.dae"
+PEDESTRIAN_SPEED = 1.35  # [m/s] walking speed of the actor (slightly above the mover's 1.3)
 
 
 def pedestrian(name: str, x: float, y: float, yaw: float) -> str:
-    """A person (Fuel "Walking Person", posed mid-step, not animated) colliding as a 0.28 m
-    cylinder; static and moved by the traffic node (set_pose)."""
+    """A walking person: a gz actor (Fuel "actor", skinned walk animation) that follows the
+    invisible model ``<name>_target`` with the FollowActor system. gz-sim moves actors only by
+    their own script or by FollowActor -- set_pose has no effect on them -- so the traffic node
+    moves the target, and the target (a 0.28 m cylinder) is also what the ground truth sees.
+    The lidar sees the actor (no <laser_retro>: default reflectivity 0.3, like clothes).
+    The actor starts with yaw 0: with FollowActor, an actor posed at yaw -90 deg was not drawn at
+    all (gz-sim 8); FollowActor turns it towards the target once it walks."""
     return f"""
-    <model name="{name}"><static>true</static><pose>{_f(x, y, 0, 0, 0, yaw)}</pose>
+    <actor name="{name}"><pose>{_f(x, y, 1.0, 0, 0, 0)}</pose>
+      <skin><filename>{PEDESTRIAN_MESH}</filename><scale>1.0</scale></skin>
+      <animation name="walk"><filename>{PEDESTRIAN_MESH}</filename><scale>1.0</scale><interpolate_x>true</interpolate_x></animation>
+      <plugin filename="gz-sim-follow-actor-system" name="gz::sim::systems::FollowActor">
+        <target>{name}_target</target><min_distance>0.05</min_distance><max_distance>100</max_distance>
+        <velocity>{PEDESTRIAN_SPEED}</velocity><animation>walk</animation></plugin>
+    </actor>
+    <model name="{name}_target"><static>true</static><pose>{_f(x, y, 0, 0, 0, yaw)}</pose>
       <link name="link">
         <collision name="col"><pose>0 0 0.9 0 0 0</pose><geometry><cylinder><radius>0.28</radius><length>1.8</length></cylinder></geometry></collision>
-        <visual name="body"><geometry><mesh><uri>{PEDESTRIAN_MESH}</uri></mesh></geometry>{_retro(CLOTHES_REFLECTIVITY)}</visual>
       </link>
     </model>"""
 

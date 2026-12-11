@@ -311,7 +311,7 @@ pedestrians:
   - 12.5
   - -90.0
 movers:
-- model: pedestrian_0
+- model: pedestrian_0_target
   trigger:
     near:
     - 21.86
