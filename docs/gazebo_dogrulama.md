@@ -107,6 +107,16 @@ komşu araçlar yaklaştıkça haritada beliriyor, plan buna göre düzeltiliyor
 
 ![LiDAR haritası, dört an](figures/gazebo_harita.png)
 
+### 3.5 Manevraların özeti
+
+Aynı üç LiDAR koşusunda aracın ana hatları, her 1 m'de ve her vites değişiminde (soluk önce, koyu sonra;
+yeşil ileri, turuncu geri). Paralel parkta araç boşluğu geçer, geri girer ve kısa bir ileri hareketle
+ortalanır (2 vites değişimi). Dik parkta geçip geri girer (1). Açılı parkta tek hamlede ileri girer (0).
+Bu şekiller bir kuraldan değil, Hybrid A\* aramasının en düşük maliyetli yolundan çıkar. Örneğin paralel
+parkta tek hamlede ileri giriş, en küçük dönüş yarıçapıyla aracın ön köşesini kaldırıma taşırır.
+
+![Üç park tipinde manevra](figures/gazebo_manevra.png)
+
 ## 4. Bulgular
 
 **1. 2D sonuçları fizikte tutuyor.** Tam bilgiyle (Seviye 1) başarı oranları 2D ile **birebir aynı**: Hybrid A\*
