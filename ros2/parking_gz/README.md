@@ -171,8 +171,9 @@ ros2 run parking_gz record_video --grab $R/frames      # kareleri simülasyon za
 cp <logdaki "trace:" dosyası> $R/trace.json
 # 2) sonra: tek koşunun videosu / birkaç koşudan başlık ve sonuç kartlı sunum videosu / README GIF'i
 ros2 run parking_gz record_video $R paralel.mp4 --title "Paralel park"
-ros2 run parking_gz record_video --compile sunum.mp4 --clip arama_kare.mp4 \
-    --part $R "Paralel park" --part <...> "Dik park" --results results/gazebo/runs.csv
+ros2 run parking_gz record_video --compile sunum.mp4 --fast 5 --clip arama_kare.mp4 \
+    --part $R "Paralel park" --part <...> "Dik park" --end-clip basarisizlik_kare.mp4 \
+    --results results/gazebo/runs.csv
 ros2 run parking_gz make_gif paralel.mp4 media/paralel_park_lidar.gif
 # Hybrid A* aramasının animasyonu (2D senaryo; sunum videosu için --size 1280x1282)
 ros2 run parking_gz search_animation perpendicular_medium arama.mp4
@@ -181,7 +182,22 @@ ros2 run parking_gz maneuver_figure docs/figures/gazebo_manevra.png --run $R "Pa
     --run <...> "Dik park" --run <...> "Açılı park"
 ```
 
-`--clip` ile verilen video açılış kartından hemen sonra eklenir. `search_animation` planlayıcıyı
+Aynı 2D hücrede (senaryo + seed, `run_experiments`'in rastgele başlangıcı) Hybrid A\* ile RRT\*'ın
+ağaçlarını yan yana büyüten, sonra bulunan yolları ve sayıları gösteren klip:
+
+```bash
+ros2 run parking_gz planner_comparison perpendicular_medium 0 karsilastirma.mp4
+ros2 run parking_gz planner_comparison parallel_hard 0 basarisizlik.mp4 \
+    --title "Başarısızlık örneği: dar paralel park" --caption "...|..."   # '|' satır böler
+```
+
+`parallel_hard`, seed 0 deneylerdeki RRT\* başarısızlığının aynısıdır: ağaç park yerinden büyür, dışarı
+çıkan bağlantıların çoğu çarptığı için 3000 denemede yalnızca birkaç dal eklenir.
+
+`--clip` ile verilen video açılış kartından hemen sonra, `--end-clip` ile verilen sonuç kartından hemen
+önce eklenir (klipler kendi hızlarında oynar). `--fast 5`, koşuların sakin kısımlarını 5 kat hızlı
+oynatır ve ekranda "×5 hızlı" yazar; olayların (acil durma, yol kapandı, devam, hedef kaydırma) ve
+vites değişimlerinin 1 s öncesinden 2.5 s sonrasına kadar ve parkın son 2 saniyesi gerçek hızdadır. `search_animation` planlayıcıyı
 değiştirmez: bir `plan` çağrısı boyunca düğümleri kaydeder. 2D paralel senaryolar 30–70 adımda
 çözüldüğü için ağaç küçük kalır; animasyon için dik park senaryoları daha uygun.
 

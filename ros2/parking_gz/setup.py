@@ -35,6 +35,7 @@ setup(
             "make_gif = parking_gz.make_gif:main",
             "search_animation = parking_gz.search_animation:main",
             "maneuver_figure = parking_gz.maneuver_figure:main",
+            "planner_comparison = parking_gz.planner_comparison:main",
             "traffic = parking_gz.traffic:main",        ],
     },
 )

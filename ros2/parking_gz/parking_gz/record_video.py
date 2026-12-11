@@ -130,6 +130,20 @@ class Run:
     def snap_index(self, t: float) -> int:
         return bisect.bisect_right(self.snap_t, t) - 1
 
+    def key_times(self) -> list[float]:
+        """Moments worth real-time playback: events (e-stop, blocked, resume, goal shift) and gear
+        changes. Re-plans come with a 'blocked' event; the end of the run is kept by ``calm``."""
+        ts = [e[0] for e in self.events]
+        g = [(t, x) for t, x in zip(self.snap_t, self.gear) if x != 0]
+        ts += [b[0] for a, b in zip(g, g[1:]) if a[1] != b[1]]
+        return sorted(ts)
+
+    def calm(self, t: float, before: float = 1.0, after: float = 2.5) -> bool:
+        """Nothing worth watching in real time around sim time t (fast-forward candidate)."""
+        if self.success and t > self.t_last_move - 2.0:
+            return False  # the parked result
+        return not any(k - before <= t <= k + after for k in self.key_times())
+
     def phase(self, t: float) -> str:
         k = self.snap_index(t)
         recent = [e for e in self.events if 0.0 <= t - e[0] <= (3.5 if e[1] == "goal_shift" else 2.5)]
@@ -249,8 +263,9 @@ class MapPanel:
         return np.ascontiguousarray(cv2.rotate(img, cv2.ROTATE_180))
 
 
-def run_frames(run_dir: Path, title: str, width_hint: int | None = None):
-    """Yields (frame BGR) of one run at FPS over its sim-time span; first yields the frame size."""
+def run_frames(run_dir: Path, title: str, width_hint: int | None = None, fast: float = 1.0):
+    """Yields (frame BGR) of one run at FPS over its sim-time span; first yields the frame size.
+    ``fast`` > 1: calm stretches (``Run.calm``) play that many times faster, marked "×N"."""
     run = Run(run_dir)
     first = cv2.imread(str(run.frame_f[0]))
     h, w = first.shape[:2]
@@ -263,7 +278,10 @@ def run_frames(run_dir: Path, title: str, width_hint: int | None = None):
         cam = cv2.imread(str(run.frame_f[max(k, 0)]))
         txt = Text()
         txt.add(title, (16, 16), 24, bold=True)
+        speedup = fast if fast > 1.0 and run.calm(t) else 1.0
         txt.add(f"t = {t - t0:4.1f} s", (w - 16, 16), 22, anchor="ra")
+        if speedup > 1.0:
+            txt.add(f"×{speedup:g} hızlı", (w - 16, 52), 22, bold=True, anchor="ra", box=(60, 60, 60, 200))
         phase = run.phase(t)
         txt.add(phase, (w // 2, h - 26), 30, bold=True, anchor="mb",
                 box=(30, 120, 50, 200) if phase.startswith("Park tamam") else
@@ -297,7 +315,7 @@ def run_frames(run_dir: Path, title: str, width_hint: int | None = None):
             frame = cam
         yield txt.render(frame)
         n += 1
-        t = t0 + n / FPS
+        t += speedup / FPS
 
 
 def _write(frames, out: Path, size, writer=None):
@@ -350,20 +368,32 @@ def results_lines(runs_csv: Path) -> list[tuple[str, int, bool]]:
             parts.append(f"{wl} {sum(r['success'] == 'True' for r in g)}/{len(g)}")
         out.append((f"{label}:   " + "    ".join(parts), 28, False))
     failed = [r for r in rows if r["success"] != "True"]
-    if all(r["failure_reason"].startswith("no_path") for r in failed):
+    if failed and all(r["failure_reason"].startswith("no_path") for r in failed):
+        moved = sum(1 for r in failed if (r.get("path_length_m") or "nan") not in ("", "nan")
+                    and float(r["path_length_m"]) > 0.0)
+        detail = "araç hiç hareket etmedi" if not moved else \
+            f"{len(failed) - moved} koşuda araç hiç hareket etmedi, {moved} koşuda bir süre ilerleyip durdu"
         out += [("", 20, False), ("Hiçbir koşuda çarpışma yok", 28, True),
-                (f"başarısız {len(failed)} koşuda planlayıcı süre içinde yol bulamadı; araç hareket etmedi", 22, False)]
+                (f"başarısız {len(failed)} koşunun hepsinde sebep: planlayıcı süre içinde yol bulamadı", 22, False),
+                (detail, 22, False)]
     return out
 
 
 def clip_frames(path: Path, size):
-    """Frames of an existing video, scaled to fit ``size`` (letterboxed on black)."""
+    """Frames of an existing video, scaled to fit ``size`` (letterboxed on black) and resampled
+    from the clip's frame rate to FPS, so it plays at its own speed."""
     W, H = size
     cap = cv2.VideoCapture(str(path))
+    step = (cap.get(cv2.CAP_PROP_FPS) or FPS) / FPS  # clip frames per output frame
+    i, nxt = 0, 0.0
     while True:
         ok, fr = cap.read()
         if not ok:
             break
+        i += 1
+        if i - 1 < nxt - 1e-9:
+            continue
+        nxt += step
         s = min(W / fr.shape[1], H / fr.shape[0])
         fr = cv2.resize(fr, (int(fr.shape[1] * s), int(fr.shape[0] * s)), interpolation=cv2.INTER_AREA)
         pad = np.zeros((H, W, 3), np.uint8)
@@ -374,8 +404,9 @@ def clip_frames(path: Path, size):
 
 
 def compile_video(out: Path, parts: list[tuple[Path, str]], runs_csv: Path | None,
-                  clips: list[Path] | None = None) -> int:
-    gens = [run_frames(d, t) for d, t in parts]
+                  clips: list[Path] | None = None, end_clips: list[Path] | None = None,
+                  fast: float = 1.0) -> int:
+    gens = [run_frames(d, t, fast=fast) for d, t in parts]
     sizes = [next(g) for g in gens]
     W, H = max(s[0] for s in sizes), max(s[1] for s in sizes)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -391,6 +422,10 @@ def compile_video(out: Path, parts: list[tuple[Path, str]], runs_csv: Path | Non
                       out, (W, H), vw)
         _, m = _write(g, out, (W, H), vw)
         n += k + m
+        print(f"  {title}: {m / FPS:.1f} s", flush=True)
+    for c in end_clips or []:  # e.g. a failure case, before the results card
+        _, k = _write(clip_frames(c, (W, H)), out, (W, H), vw)
+        n += k
     if runs_csv and runs_csv.exists():
         _, k = _write(card((W, H), results_lines(runs_csv), 6.0), out, (W, H), vw)
         n += k
@@ -410,11 +445,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--results", type=Path, help="runs.csv of gz_experiments (results card)")
     ap.add_argument("--clip", type=Path, action="append", default=[],
                     help="existing video inserted after the title card (e.g. search_animation output)")
+    ap.add_argument("--end-clip", type=Path, action="append", default=[],
+                    help="existing video inserted before the results card (e.g. a failure case)")
+    ap.add_argument("--fast", type=float, default=1.0,
+                    help="play calm stretches of the runs this many times faster (marked on screen)")
     args, _ = ap.parse_known_args(argv)
     if args.grab:
         return grab(args.grab)
     if args.compile:
-        return compile_video(args.compile, [(Path(d), t) for d, t in args.part], args.results, args.clip)
+        return compile_video(args.compile, [(Path(d), t) for d, t in args.part], args.results, args.clip,
+                             args.end_clip, args.fast)
     return compose(args.run_dir, args.out, args.title)
 
 

@@ -64,6 +64,21 @@ def test_mover_follows_path():
     assert m.done
 
 
+def test_clip_resampled_to_video_rate(tmp_path):
+    """An inserted clip keeps its own duration in the presentation video (30 fps clip, FPS video)."""
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from parking_gz.record_video import FPS, clip_frames
+    clip = tmp_path / "c.mp4"
+    vw = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 36))
+    for i in range(60):  # 2 s
+        vw.write(np.full((36, 64, 3), i * 4, np.uint8))
+    vw.release()
+    frames = list(clip_frames(clip, (128, 128)))
+    assert len(frames) == pytest.approx(2 * FPS, abs=1)
+    assert frames[0].shape == (128, 128, 3)
+
+
 def test_grid_to_polygons_policies():
     import numpy as np
 
