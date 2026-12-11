@@ -356,7 +356,25 @@ def results_lines(runs_csv: Path) -> list[tuple[str, int, bool]]:
     return out
 
 
-def compile_video(out: Path, parts: list[tuple[Path, str]], runs_csv: Path | None) -> int:
+def clip_frames(path: Path, size):
+    """Frames of an existing video, scaled to fit ``size`` (letterboxed on black)."""
+    W, H = size
+    cap = cv2.VideoCapture(str(path))
+    while True:
+        ok, fr = cap.read()
+        if not ok:
+            break
+        s = min(W / fr.shape[1], H / fr.shape[0])
+        fr = cv2.resize(fr, (int(fr.shape[1] * s), int(fr.shape[0] * s)), interpolation=cv2.INTER_AREA)
+        pad = np.zeros((H, W, 3), np.uint8)
+        y, x = (H - fr.shape[0]) // 2, (W - fr.shape[1]) // 2
+        pad[y:y + fr.shape[0], x:x + fr.shape[1]] = fr
+        yield pad
+    cap.release()
+
+
+def compile_video(out: Path, parts: list[tuple[Path, str]], runs_csv: Path | None,
+                  clips: list[Path] | None = None) -> int:
     gens = [run_frames(d, t) for d, t in parts]
     sizes = [next(g) for g in gens]
     W, H = max(s[0] for s in sizes), max(s[1] for s in sizes)
@@ -364,6 +382,9 @@ def compile_video(out: Path, parts: list[tuple[Path, str]], runs_csv: Path | Non
     vw, n = _write(card((W, H), [("Otonom Park", 64, True), ("Nonholonomik hareket planlama", 34, False),
                                  ("Gazebo fizik simülasyonu  ·  yalnızca araçtaki LiDAR'larla", 28, False)], 4.0),
                    out, (W, H))
+    for c in clips or []:  # e.g. the planner search animation, right after the title card
+        _, k = _write(clip_frames(c, (W, H)), out, (W, H), vw)
+        n += k
     for (d, title), g in zip(parts, gens):
         _, k = _write(card((W, H), [(title, 54, True), ("Hedef park yerinin konumu verilir; çevresi bilinmez.", 28, False),
                                     ("Araç engelleri LiDAR ile kendisi haritalar ve park eder.", 28, False)], 2.5),
@@ -387,11 +408,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--compile", type=Path, help="presentation video of several runs -> this file")
     ap.add_argument("--part", nargs=2, action="append", metavar=("RUN_DIR", "TITLE"), default=[])
     ap.add_argument("--results", type=Path, help="runs.csv of gz_experiments (results card)")
+    ap.add_argument("--clip", type=Path, action="append", default=[],
+                    help="existing video inserted after the title card (e.g. search_animation output)")
     args, _ = ap.parse_known_args(argv)
     if args.grab:
         return grab(args.grab)
     if args.compile:
-        return compile_video(args.compile, [(Path(d), t) for d, t in args.part], args.results)
+        return compile_video(args.compile, [(Path(d), t) for d, t in args.part], args.results, args.clip)
     return compose(args.run_dir, args.out, args.title)
 
 

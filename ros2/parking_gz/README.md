@@ -171,10 +171,19 @@ ros2 run parking_gz record_video --grab $R/frames      # kareleri simülasyon za
 cp <logdaki "trace:" dosyası> $R/trace.json
 # 2) sonra: tek koşunun videosu / birkaç koşudan başlık ve sonuç kartlı sunum videosu / README GIF'i
 ros2 run parking_gz record_video $R paralel.mp4 --title "Paralel park"
-ros2 run parking_gz record_video --compile sunum.mp4 --part $R "Paralel park" --part <...> "Dik park" \
-    --results results/gazebo/runs.csv
+ros2 run parking_gz record_video --compile sunum.mp4 --clip arama_kare.mp4 \
+    --part $R "Paralel park" --part <...> "Dik park" --results results/gazebo/runs.csv
 ros2 run parking_gz make_gif paralel.mp4 media/paralel_park_lidar.gif
+# Hybrid A* aramasının animasyonu (2D senaryo; sunum videosu için --size 1280x1282)
+ros2 run parking_gz search_animation perpendicular_medium arama.mp4
+# üç koşunun manevra özeti (araç ana hatları her 1 m'de; rapordaki docs/figures/gazebo_manevra.png)
+ros2 run parking_gz maneuver_figure docs/figures/gazebo_manevra.png --run $R "Paralel park" \
+    --run <...> "Dik park" --run <...> "Açılı park"
 ```
+
+`--clip` ile verilen video açılış kartından hemen sonra eklenir. `search_animation` planlayıcıyı
+değiştirmez: bir `plan` çağrısı boyunca düğümleri kaydeder. 2D paralel senaryolar 30–70 adımda
+çözüldüğü için ağaç küçük kalır; animasyon için dik park senaryoları daha uygun.
 
 Video: üstte 3B sahne, manevra aşaması (yaklaşma, geri manevra, park tamamlandı…); altta aracın haritası,
 canlı LiDAR noktaları, plan, sürülen iz, vites ve hız. Aşamalar araç pozlarından ve izdeki olaylardan
