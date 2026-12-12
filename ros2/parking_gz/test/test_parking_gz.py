@@ -79,6 +79,23 @@ def test_clip_resampled_to_video_rate(tmp_path):
     assert frames[0].shape == (128, 128, 3)
 
 
+def test_street_slots_are_continuous():
+    """Parallel row: the slots touch each other (no unpainted stretch), the target slot is exactly
+    the scenario's spot, every car lies inside its own slot, a long free stretch becomes empty slots."""
+    from parking_gz.world_gen import street_slot_dividers
+    cars = [3.0, 9.0, 23.0, 29.0, 45.0]  # 4.5 m cars; 29 -> 45 is a long free stretch
+    cfg = {"spot": {"center": [16.0, 1.25], "length": 7.0, "width": 2.5},
+           "obstacles": [{"type": "car", "center": [x, 1.25, 0.0]} for x in cars]
+           + [{"type": "car", "center": [10.0, 7.0, 180.0]}]}  # the opposite kerb: not in the row
+    slots = street_slot_dividers(cfg, 0.0, 60.0)
+    assert all(a[1] == pytest.approx(b[0]) for a, b in zip(slots, slots[1:]))
+    assert [(a, b) for a, b, t in slots if t] == [pytest.approx((12.5, 19.5))]
+    for x in cars:
+        assert any(a <= x - 2.25 and x + 2.25 <= b for a, b, t in slots if not t)
+    assert len(slots) == 5 + 1 + 2  # 31.25 -> 42.75 free: 10.7 m between the 0.4 m margins -> 2 empty slots
+    assert max(b - a for a, b, t in slots) < 8.0
+
+
 def test_grid_to_polygons_policies():
     import numpy as np
 

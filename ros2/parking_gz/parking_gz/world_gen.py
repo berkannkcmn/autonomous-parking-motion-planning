@@ -624,6 +624,83 @@ def buildings(ax0: float, ax1: float, front_y: float, theme: dict) -> str:
 
 
 # ============================================================================ surroundings
+SLOT_END_MARGIN = 0.4  # [m] painted room beyond the first / last car of the row
+SLOT_STANDARD = 6.0  # [m] length of the empty slots painted into a long free stretch
+
+
+def street_slot_dividers(cfg: dict, x0: float, x1: float, car_length: float = 4.5):
+    """Parallel parking row as one continuous strip of slots: [(xa, xb, is_target)].
+
+    Every parked car in the target slot's row gets a slot that reaches the neighbouring slots, so
+    the row has no unpainted stretches and the target slot reads as one of the row's slots (a slot
+    drawn around each car separately left gaps of different lengths between the slots). Between two
+    cars the divider is the middle of the gap; next to the target slot it is the slot's own (yellow)
+    edge, so a neighbour over the line is shown over the line. A free stretch longer than
+    SLOT_STANDARD is painted as empty slots."""
+    spot = cfg["spot"]
+    scx, scy, L, W = float(spot["center"][0]), float(spot["center"][1]), float(spot["length"]), float(spot["width"])
+    items = [(scx - L / 2, scx + L / 2, True)]
+    for obs in cfg.get("obstacles", []):
+        if not is_vehicle(obs):
+            continue
+        ocx, ocy, oyaw = (float(v) for v in obs["center"])
+        if abs(ocy - scy) > W / 2 + 0.3 or abs(math.sin(math.radians(oyaw))) > 0.5:
+            continue  # another row (the opposite kerb) or not parked along the street
+        half = float(obs.get("length", car_length)) / 2
+        items.append((ocx - half, ocx + half, False))
+    items.sort(key=lambda it: (it[0] + it[1]) / 2)
+    edges = [items[0][0] if items[0][2] else items[0][0] - SLOT_END_MARGIN]
+    slots = []
+    for a, b in zip(items, items[1:]):
+        if a[2] or b[2]:  # the target slot's own edge
+            cut_a = cut_b = a[1] if a[2] else b[0]
+            fill = []
+        else:
+            gap = b[0] - a[1]
+            if gap <= SLOT_STANDARD:
+                cut_a = cut_b = (a[1] + b[0]) / 2
+                fill = []
+            else:  # a long free stretch: close both car slots, empty slots in between
+                cut_a, cut_b = a[1] + SLOT_END_MARGIN, b[0] - SLOT_END_MARGIN
+                n = max(1, round((cut_b - cut_a) / SLOT_STANDARD))
+                fill = [cut_a + (cut_b - cut_a) * k / n for k in range(n + 1)]
+        slots.append((edges[-1], cut_a, a[2]))
+        for fa, fb in zip(fill, fill[1:]):
+            slots.append((fa, fb, False))
+        edges.append(cut_b)
+    last = items[-1]
+    slots.append((edges[-1], last[1] if last[2] else last[1] + SLOT_END_MARGIN, last[2]))
+    return [(max(xa, x0), min(xb, x1), t) for xa, xb, t in slots if min(xb, x1) - max(xa, x0) > 0.3]
+
+
+def street_slot_lines(cfg: dict, x0: float, x1: float, rgb, lw: float = 0.1) -> list[str]:
+    """White slot markings of the parallel row (see street_slot_dividers): the street-side line and a
+    divider at every slot boundary. The target slot keeps its yellow rectangle (drawn elsewhere);
+    white is not painted over it (same height -> flicker). Cars outside the row keep a slot of
+    their own."""
+    spot = cfg["spot"]
+    scy, W = float(spot["center"][1]), float(spot["width"])
+    ya, yb = scy - W / 2, scy + W / 2
+    vis = []
+    slots = street_slot_dividers(cfg, x0, x1)
+    done = {round(e, 3) for xa, xb, t in slots if t for e in (xa, xb)}  # yellow edges
+    for k, (xa, xb, t) in enumerate(slots):
+        if t:
+            continue
+        vis.append(_line(f"slot_edge_{k}", (xa, yb), (xb, yb), lw, rgb))
+        for j, xe in enumerate((xa, xb)):
+            if round(xe, 3) not in done:
+                done.add(round(xe, 3))
+                vis.append(_line(f"slot_div_{k}_{j}", (xe, ya), (xe, yb), lw, rgb))
+    for i, obs in enumerate(cfg.get("obstacles", [])):  # vehicles of another row
+        if is_vehicle(obs):
+            ocx, ocy, oyaw = (float(v) for v in obs["center"])
+            if abs(ocy - scy) > W / 2 + 0.3 or abs(math.sin(math.radians(oyaw))) > 0.5:
+                slot_len = max(float(obs.get("length", 4.5)) + 0.6, 5.0)
+                vis.append(_rect_lines(f"slot_{i}", ocx, ocy, math.radians(oyaw), slot_len, W, rgb, lw))
+    return vis
+
+
 def scenery(cfg: dict, bounds, kind: str, theme: dict | None = None) -> str:
     """Street (parallel) or parking lot (perpendicular) around the scenario workspace.
 
@@ -738,15 +815,8 @@ def scenery(cfg: dict, bounds, kind: str, theme: dict | None = None) -> str:
         vis.append(_rect_lines("spot", float(spot["center"][0]), float(spot["center"][1]),
                                math.radians(float(spot.get("yaw", 0.0))), float(spot["length"]),
                                float(spot["width"]), yellow, 0.14))
-        if street:  # slots of the parked cars, same size as the target slot
-            for i, obs in enumerate(cfg.get("obstacles", [])):
-                if is_vehicle(obs):
-                    ocx, ocy, oyaw = obs["center"]
-                    slot_len = max(float(spot["length"]) * 0.95, 5.0)
-                    if "model" in obs:  # real-size vehicles: the slot fits the vehicle
-                        slot_len = max(float(obs["length"]) + 0.6, 5.0)
-                    vis.append(_rect_lines(f"slot_{i}", float(ocx), float(ocy), math.radians(float(oyaw)),
-                                           slot_len, float(spot["width"]), white, 0.1))
+        if street:
+            vis += street_slot_lines(cfg, x0, x1, white)
 
     # props (static Fuel models, placed well outside the workspace)
     s_side = y0 - 0.2 - sw  # back edge of the south sidewalk
