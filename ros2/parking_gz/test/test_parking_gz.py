@@ -96,6 +96,28 @@ def test_street_slots_are_continuous():
     assert max(b - a for a, b, t in slots) < 8.0
 
 
+def test_plan_best_tries_first_label_first():
+    """``first`` decides which of nose-in / tail-in is planned first (the other then gets the short
+    alternative budget); the cheaper path still wins whatever the order."""
+    from types import SimpleNamespace
+
+    from parking_gz.goal_select import plan_best
+    calls = []
+
+    class Planner:
+        def plan(self, start, goal, env):
+            calls.append(goal)
+            return [(0.0, 0.0, 0.0, 1), (1.0 if goal[2] == 0.0 else 2.0, 0.0, 0.0, 1)]
+
+    env = SimpleNamespace(is_collision=lambda s: False, params=SimpleNamespace(center_offset=1.35))
+    M = SimpleNamespace(path_length=lambda p: p[-1][0], gear_changes=lambda p: 0)
+    for first, order in ((None, (0.0, math.pi)), ("b", (math.pi, 0.0))):
+        calls.clear()
+        best, _ = plan_best(Planner(), (0.0, 0.0, 0.0), (5.0, 1.0, 0.0), env, ("a", "b"), True, M=M, first=first)
+        assert tuple(round(abs(g[2]), 6) for g in calls) == pytest.approx(order)
+        assert best.label == "a"
+
+
 def test_random_street_slots_equal():
     """Random streets: every painted slot has the target's length and every parked car stands
     inside one slot (no car across a line)."""

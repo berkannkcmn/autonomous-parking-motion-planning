@@ -213,6 +213,7 @@ class ParkingNode(Node):
         self.ref = None
         self.plan_dist = 0.0
         self.seg_seen = 0
+        self.last_choice = None  # nose-in / tail-in label chosen by the last successful plan
         self.ref_idx = 0
         self.driven: list[tuple[float, float, float, int]] = []
         self.driven_msg = PathMsg()
@@ -590,12 +591,17 @@ class ParkingNode(Node):
         margin, old = self._plan_margin(start), env.safety_margin
         env.safety_margin = margin
         try:  # always from the scenario's goal: the choice nose-in / tail-in is made anew each time
+            # the option chosen last time first: seen (random perpendicular seed 13) tail-in timed out
+            # (10 s) at every re-plan before nose-in was found in ~2 s -- the car stood still meanwhile
             best, options = plan_best(self.planner, start, self.base_goal, env, self.goal_labels, self.goal_auto,
-                                      self.smooth_path if self.smooth else None, self.M)
+                                      self.smooth_path if self.smooth else None, self.M,
+                                      first=self.last_choice)
         finally:
             env.safety_margin = old
         ms = (time.perf_counter() - t0) * 1000.0
         self.replans.append((reason, ms, best is not None))
+        if best is not None:
+            self.last_choice = best.label
         if best is None:
             if self.mode != "waiting_path" or not quiet:
                 self.get_logger().error(f"[{reason}] {self.planner_name}: {describe(options)} ({ms:.0f} ms) -> "
