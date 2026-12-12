@@ -639,6 +639,16 @@ def street_slot_dividers(cfg: dict, x0: float, x1: float, car_length: float = 4.
     SLOT_STANDARD is painted as empty slots."""
     spot = cfg["spot"]
     scx, scy, L, W = float(spot["center"][0]), float(spot["center"][1]), float(spot["length"]), float(spot["width"])
+    if cfg.get("slot_pitch"):  # random streets: painted slots of one length, the target is one of them
+        pitch, a, b = float(cfg["slot_pitch"]), scx - L / 2, scx + L / 2
+        slots = [(a, b, True)]
+        while a - pitch > x0 - 1e-6:
+            slots.insert(0, (a - pitch, a, False))
+            a -= pitch
+        while b + pitch < x1 + 1e-6:
+            slots.append((b, b + pitch, False))
+            b += pitch
+        return slots
     items = [(scx - L / 2, scx + L / 2, True)]
     for obs in cfg.get("obstacles", []):
         if not is_vehicle(obs):

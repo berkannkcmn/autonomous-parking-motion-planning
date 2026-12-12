@@ -96,6 +96,27 @@ def test_street_slots_are_continuous():
     assert max(b - a for a, b, t in slots) < 8.0
 
 
+def test_random_street_slots_equal():
+    """Random streets: every painted slot has the target's length and every parked car stands
+    inside one slot (no car across a line)."""
+    np = pytest.importorskip("numpy")
+    add_repo_to_path()
+    from src.vehicle.params import DEFAULT_PARAMS
+    from parking_gz.random_scenario import _parallel
+    from parking_gz.world_gen import street_slot_dividers
+    for seed in range(20):
+        cfg = _parallel(np.random.default_rng(seed), DEFAULT_PARAMS)
+        x0, _, x1, _ = cfg["bounds"]
+        slots = street_slot_dividers(cfg, x0, x1)
+        assert all(b - a == pytest.approx(cfg["slot_pitch"]) for a, b, _ in slots)
+        assert cfg["spot"]["length"] == pytest.approx(cfg["slot_pitch"])
+        for o in cfg["obstacles"]:
+            if "model" in o:
+                ca, cb = o["center"][0] - o["length"] / 2, o["center"][0] + o["length"] / 2
+                assert any(a - 1e-6 <= ca and cb <= b + 1e-6 for a, b, t in slots if not t), (seed, ca, cb)
+        assert 1.25 <= cfg["gap_ratio"] <= 1.85
+
+
 def test_grid_to_polygons_policies():
     import numpy as np
 

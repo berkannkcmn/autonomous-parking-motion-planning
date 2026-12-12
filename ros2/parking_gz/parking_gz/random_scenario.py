@@ -58,17 +58,26 @@ def _vehicle_pool(max_len: float, van_prob: float):
     return pick
 
 
+SLOT_INNER_SLACK = (0.05, 0.25)  # [m] neighbour's near end -> the target slot's line
+SLOT_END_SLACK = 0.25  # [m] other cars keep at least this much to both lines of their slot
+
+
 def _parallel(rng: np.random.Generator, p) -> dict:
+    """A street with painted slots of ONE length (``slot_pitch``, like a real street); the target
+    is one of them. Parked cars stand inside their slots; the two neighbours of the target close to
+    the shared line (SLOT_INNER_SLACK), so the free gap is the slot plus a little. ``gap_ratio`` is
+    that free gap / vehicle length (what makes the manoeuvre hard), the painted length is
+    ``spot.length``."""
     L, W = p.length, p.width
-    gap_ratio = rng.uniform(1.3, 1.8)
-    slot = gap_ratio * L
+    pitch = rng.uniform(1.25, 1.7) * L  # painted slot length
     road_w = rng.uniform(7.0, 9.5)
     lane_y = 1.25
     slot_x0 = rng.uniform(20.0, 26.0)  # room for the approach: the car comes from the street start
-    slot_x1 = slot_x0 + slot
-    x_max = slot_x1 + rng.uniform(12.0, 18.0)
+    slot_x1 = slot_x0 + pitch
+    n_after = int(rng.integers(2, 4))
+    x_max = slot_x1 + n_after * pitch + rng.uniform(0.5, 2.0)
 
-    pick = _vehicle_pool(max_len=8.0, van_prob=0.15)
+    pick = _vehicle_pool(max_len=pitch - 2 * SLOT_END_SLACK, van_prob=0.15)
 
     def car(x_center: float, v: dict) -> dict:
         d = rng.uniform(0.15, 0.4)  # distance to the curb
@@ -77,27 +86,32 @@ def _parallel(rng: np.random.Generator, p) -> dict:
                 "length": v["length"], "width": v["width"]}
 
     obstacles: list[dict] = []
-    bollard_gaps: list[tuple[float, float]] = []
-    # vehicles adjacent to the slot are always there (they define it), the others may be missing
-    for direction, start_x in ((-1, slot_x0), (1, slot_x1)):
-        x, first = start_x, True
+    free_ends = []  # the neighbours' near ends (the free gap)
+    lines = []  # slot lines between two other slots (bollards)
+    for direction, line in ((-1, slot_x0), (1, slot_x1)):
+        k = 0
         while True:
-            v = pick(rng)
-            length = v["length"]
-            if not (0.5 < x + direction * length < x_max - 0.5):
+            a, b = sorted((line + direction * k * pitch, line + direction * (k + 1) * pitch))
+            if a < 0.3 or b > x_max - 0.3:
                 break
-            if first or rng.random() > 0.15:
-                obstacles.append(car(x + direction * length / 2, v))
-            first = False
-            gap = rng.uniform(0.5, 1.8)
-            far = x + direction * length
-            bollard_gaps.append(tuple(sorted((far, far + direction * gap))))
-            x = far + direction * gap
-    for a, b in bollard_gaps:
-        if b - a > 0.8 and rng.random() < 0.3:  # a bollard on the curb between two cars
-            cx, s = (a + b) / 2, 0.15
+            if k > 0:
+                lines.append(line + direction * k * pitch)
+            v = pick(rng)
+            if k == 0:  # the neighbour: always there, close to the target's line
+                near = line + direction * rng.uniform(*SLOT_INNER_SLACK)
+                obstacles.append(car(near + direction * v["length"] / 2, v))
+                free_ends.append(near)
+            elif rng.random() > 0.15:  # the others: sometimes an empty slot
+                lo, hi = a + SLOT_END_SLACK + v["length"] / 2, b - SLOT_END_SLACK - v["length"] / 2
+                obstacles.append(car(rng.uniform(lo, max(lo, hi)), v))
+            k += 1
+    for cx in lines:
+        if rng.random() < 0.3:  # a bollard on the curb at a slot line
+            s = 0.15
             obstacles.append({"type": "polygon", "points": [[_r(cx - s), 0.1], [_r(cx + s), 0.1],
                                                              [_r(cx + s), 0.4], [_r(cx - s), 0.4]]})
+    gap_ratio = (free_ends[1] - free_ends[0]) / L
+    slot = pitch
 
     xc = (slot_x0 + slot_x1) / 2
     goal = [_r(xc - p.center_offset), lane_y, 0.0]
@@ -113,7 +127,7 @@ def _parallel(rng: np.random.Generator, p) -> dict:
     return {"type": "parallel", "difficulty": difficulty, "gap_ratio": _r(gap_ratio),
             "bounds": [0.0, 0.0, _r(x_max), _r(road_w)],
             "spot": {"center": [_r(xc), 1.25], "yaw": 0.0, "length": _r(slot), "width": 2.5},
-            "obstacles": obstacles, "start": start, "goal": goal}
+            "slot_pitch": _r(pitch), "obstacles": obstacles, "start": start, "goal": goal}
 
 
 def _perpendicular(rng: np.random.Generator, p) -> dict:

@@ -142,6 +142,14 @@ planlıyor (`parking_node.py`, `OFF_PATH_*`). Çarpışan koşunun kaydı üzeri
 13 koşunun (bu tablo ve bölüm 3.4'teki altı kayıt) hiçbirinde devreye girmedi, hiçbirinde çarpışma olmadı.
 Yani kuralın normal sürüşü bozmadığı görüldü; çarpışmayı canlıda önlediği ise henüz gözlenmedi.
 
+**Not (2026-12-12): rastgele paralel sokak üreteci değişti.** Gerçek bir sokaktaki gibi bütün park
+yerleri artık aynı uzunlukta çiziliyor (`slot_pitch`), hedef de bunlardan biri. Komşu araçlar kendi yerlerinin
+içinde duruyor; hedefin iki yanındakiler ortak çizgiye 5–25 cm uzakta. `gap_ratio`, iki komşu arasındaki
+gerçek boşluğun araç boyuna oranı olarak hesaplanıyor. Önceki sürümde hedef, komşu araçların yerlerinden yaklaşık
+1 m uzun görünüyordu. Bu yüzden aynı seed artık farklı bir sokak üretiyor: yukarıdaki tablo eski üreteçle yapıldı.
+Yeni üreteçle seed 7, 8 ve 9 paralel sokaklarının üçü de başarılı (0.4 / 1.2 / 0.1 cm, çarpışma yok).
+Sunumdaki ana paralel sahne ile dinamik sahneler ekibin sabit senaryolarından geliyor, onlar değişmedi.
+
 ## 4. Bulgular
 
 **1. 2D sonuçları fizikte tutuyor.** Tam bilgiyle (Seviye 1) başarı oranları 2D ile **birebir aynı**: Hybrid A\*
