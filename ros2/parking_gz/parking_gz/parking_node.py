@@ -94,6 +94,9 @@ class ParkingNode(Node):
     # collided run above stopped 0.30 m from the plan's gear-change pose. Its old plan, driven from
     # there in the 2D simulator, hits the curb at the same spot (heading lag 20 deg); planned anew
     # from there it parks (0.4 cm); a heading term in the controller needs gain 2 to save it.
+    # Nose-in and tail-in are planned at the same time in two processes (goal_select._plan_parallel):
+    # one after the other, a hard option's 10 s time-out came on top of the easy one's time.
+    PARALLEL_OPTIONS = True
     GEAR_LAT = 0.15  # [m]
     GEAR_YAW = math.radians(5.0)
 
@@ -595,7 +598,7 @@ class ParkingNode(Node):
             # (10 s) at every re-plan before nose-in was found in ~2 s -- the car stood still meanwhile
             best, options = plan_best(self.planner, start, self.base_goal, env, self.goal_labels, self.goal_auto,
                                       self.smooth_path if self.smooth else None, self.M,
-                                      first=self.last_choice)
+                                      first=self.last_choice, parallel=self.PARALLEL_OPTIONS)
         finally:
             env.safety_margin = old
         ms = (time.perf_counter() - t0) * 1000.0

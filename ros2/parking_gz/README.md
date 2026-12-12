@@ -233,6 +233,13 @@ Aniden beliren kutu yok; ortam gerçekte olduğu gibi değişir:
   `GEAR_LAT` (0.15 m) ya da `GEAR_YAW` (5°) fazla uzaksa bulunduğu yerden yeniden planlar. Yukarıdaki
   çarpışmanın kök nedeni buydu: araç ileri kısmı plandan 0.30 m ötede bitirdi ve tam kilitli geri giriş bu
   farkı kapatamadı. Normal koşularda bu sapma 2 cm'nin altında (bkz. `docs/gazebo_dogrulama.md` 3.6).
+- **Önden / geri giriş paralel:** dik ve açılı parkta iki giriş yönü iki ayrı süreçte aynı anda aranır
+  (`PARALLEL_OPTIONS`, `goal_select._plan_parallel`). Planlayıcılar saf Python olduğu için thread'ler
+  aynı çekirdeği paylaşır; süreçler (fork) gerçekten paralel çalışır. Biri yol bulunca diğerine
+  2 × o süre (≥ 1 s) tanınır, sonra durdurulur. Bir sonraki planda son seçilen yön önce sayılır.
+  Zor bir otoparkta (rastgele dik, seed 13) toplam süre 126 s → 92 s, planlama beklemesi 76 s → 46 s.
+  2D'de aynı başlangıçtan aynı yol, 20.7 s yerine 10.7 s. Normal koşularda süre değişmedi (37–45 s).
+  Planlama süresi metriği burada duvar saati süresidir; iki seçeneğin süreleri artık toplanmaz.
 - **Hedef düzeltme:** verilen hedefin önü/arkası (dik ve açılı parkta sağı/solu) haritada ölçülür.
   Bir taraf 0.30 m'den darsa ve iki taraf en az 0.20 m farklıysa (çizgiyi aşmış komşu; ortalı ama dar
   park yerinde değil) hedef boşluğun ortasına kaydırılır (en çok 1 m). Ölçülen şeridin %90'ı görülmüş

@@ -118,6 +118,30 @@ def test_plan_best_tries_first_label_first():
         assert best.label == "a"
 
 
+def test_plan_best_parallel_overlaps_and_stops_the_slow_option():
+    """Parallel: both options run at once; once the quick one has a path the slow one gets the
+    alternative budget (>= ALT_BUDGET_MIN s from the start) and is stopped."""
+    import time
+    from types import SimpleNamespace
+
+    from parking_gz.goal_select import ALT_BUDGET_MIN, plan_best
+
+    class Planner:
+        def plan(self, start, goal, env):
+            time.sleep(0.3 if goal[2] == 0.0 else 30.0)  # nose / tail: quick / hopeless
+            return [(0.0, 0.0, 0.0, 1), (1.0, 0.0, 0.0, 1)]
+
+    env = SimpleNamespace(is_collision=lambda s: False, params=SimpleNamespace(center_offset=1.35))
+    M = SimpleNamespace(path_length=lambda p: p[-1][0], gear_changes=lambda p: 0)
+    t0 = time.perf_counter()
+    best, options = plan_best(Planner(), (0.0, 0.0, 0.0), (5.0, 1.0, 0.0), env, ("a", "b"), True, M=M,
+                              first="b", parallel=True)
+    wall = time.perf_counter() - t0
+    assert best.label == "a"
+    assert [o.reason for o in options if o.label == "b"] == ["timeout"]
+    assert ALT_BUDGET_MIN - 0.1 < wall < ALT_BUDGET_MIN + 1.5  # not 0.3 + 30 s, not 30 s
+
+
 def test_random_street_slots_equal():
     """Random streets: every painted slot has the target's length and every parked car stands
     inside one slot (no car across a line)."""
