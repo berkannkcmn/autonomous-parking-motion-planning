@@ -703,10 +703,17 @@ class ParkingNode(Node):
                         z: float = 0.02) -> Marker:
         m = Marker()
         m.header.frame_id = FRAME
-        m.ns, m.id, m.type, m.action = ns, mid, Marker.LINE_STRIP, Marker.ADD
+        # LINE_LIST (segment pairs): a geometry may come in several parts (a lidar obstacle's
+        # inflated margin was a MultiPolygon -> no .exterior -> the node crashed, seen 2026-12-12)
+        m.ns, m.id, m.type, m.action = ns, mid, Marker.LINE_LIST, Marker.ADD
         m.scale.x, m.color = width, color
         m.pose.orientation.w = 1.0
-        m.points = [Point(x=float(x), y=float(y), z=z) for x, y in poly.exterior.coords]
+        for part in getattr(poly, "geoms", [poly]):
+            if part.is_empty or not hasattr(part, "exterior"):
+                continue
+            c = list(part.exterior.coords)
+            for (x0, y0), (x1, y1) in zip(c, c[1:]):
+                m.points += [Point(x=float(x0), y=float(y0), z=z), Point(x=float(x1), y=float(y1), z=z)]
         return m
 
     def _publish_scene(self) -> None:
