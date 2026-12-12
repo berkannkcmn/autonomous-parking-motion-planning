@@ -90,6 +90,12 @@ class ParkingNode(Node):
     OFF_PATH_LAT = 0.30  # [m]
     OFF_PATH_YAW = math.radians(10.0)
     OFF_PATH_GRACE = 1.0  # [m]
+    # Tighter check at a gear change (the car stands still anyway, a re-plan costs nothing): the
+    # collided run above stopped 0.30 m from the plan's gear-change pose. Its old plan, driven from
+    # there in the 2D simulator, hits the curb at the same spot (heading lag 20 deg); planned anew
+    # from there it parks (0.4 cm); a heading term in the controller needs gain 2 to save it.
+    GEAR_LAT = 0.15  # [m]
+    GEAR_YAW = math.radians(5.0)
 
     def __init__(self) -> None:
         super().__init__("parking_node")
@@ -206,6 +212,7 @@ class ParkingNode(Node):
         self.state: tuple[float, float, float] | None = None
         self.ref = None
         self.plan_dist = 0.0
+        self.seg_seen = 0
         self.ref_idx = 0
         self.driven: list[tuple[float, float, float, int]] = []
         self.driven_msg = PathMsg()
@@ -366,6 +373,16 @@ class ParkingNode(Node):
         self._append_driven(state)
         self._advance_ref_idx(state)
         off = self._off_path(state)
+        seg_now = getattr(self.controller, "_seg", 0)
+        if off is None and seg_now != self.seg_seen:  # gear change: the next leg starts where the plan says?
+            self.seg_seen = seg_now
+            segs = getattr(self.controller, "_segments", [])
+            if 0 < seg_now < len(segs) and len(segs[seg_now]):
+                x, y, yaw = segs[seg_now][0]
+                lat = math.hypot(state[0] - x, state[1] - y)
+                dyaw = abs(math.atan2(math.sin(state[2] - yaw), math.cos(state[2] - yaw)))
+                if lat > self.GEAR_LAT or dyaw > self.GEAR_YAW:
+                    off = (lat, dyaw)
         if off is not None and not self._eval_env().is_collision(state, margin=0.0):
             lat, dyaw = off
             self.events.append((round(now, 3), "off_path"))
@@ -594,6 +611,7 @@ class ParkingNode(Node):
             self.goal_log.append((round(self._now(), 3), [round(v, 4) for v in self.goal]))
         self.ref, self.ref_idx, self.mode, self.t_waiting = path, 0, "driving", None
         self.plan_dist = 0.0  # distance driven on this plan (OFF_PATH_GRACE)
+        self.seg_seen = 0  # the controller's segment index last checked (gear change check)
         self.plan_margin = margin  # the margin this path was planned with (see _remaining_blocked)
         self.plan_log.append((reason, tuple(start), margin, path, round(self._now(), 3)))
         self.controller.reset()

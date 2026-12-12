@@ -229,6 +229,10 @@ Aniden beliren kutu yok; ortam gerçekte olduğu gibi değişir:
   rastgele paralel ortamda (seed 7) bir koşuda geri girişte yön plandan 15–20° geride kaldı, araç
   park yerine ~33° eğik girip kaldırıma 3 cm taştı. Kayıt üzerinde kural, çarpışmadan 26 s önce,
   kaldırımdan uzakta devreye girerdi.
+- **Vites değişiminde kontrol:** araç vites değiştirmek için durduğunda, bir sonraki parçanın başından
+  `GEAR_LAT` (0.15 m) ya da `GEAR_YAW` (5°) fazla uzaksa bulunduğu yerden yeniden planlar. Yukarıdaki
+  çarpışmanın kök nedeni buydu: araç ileri kısmı plandan 0.30 m ötede bitirdi ve tam kilitli geri giriş bu
+  farkı kapatamadı. Normal koşularda bu sapma 2 cm'nin altında (bkz. `docs/gazebo_dogrulama.md` 3.6).
 - **Hedef düzeltme:** verilen hedefin önü/arkası (dik ve açılı parkta sağı/solu) haritada ölçülür.
   Bir taraf 0.30 m'den darsa ve iki taraf en az 0.20 m farklıysa (çizgiyi aşmış komşu; ortalı ama dar
   park yerinde değil) hedef boşluğun ortasına kaydırılır (en çok 1 m). Ölçülen şeridin %90'ı görülmüş

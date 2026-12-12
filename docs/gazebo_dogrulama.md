@@ -142,6 +142,29 @@ planlıyor (`parking_node.py`, `OFF_PATH_*`). Çarpışan koşunun kaydı üzeri
 13 koşunun (bu tablo ve bölüm 3.4'teki altı kayıt) hiçbirinde devreye girmedi, hiçbirinde çarpışma olmadı.
 Yani kuralın normal sürüşü bozmadığı görüldü; çarpışmayı canlıda önlediği ise henüz gözlenmedi.
 
+**Kök neden (2026-12-12, 2D yeniden oynatma).** Çarpışan koşunun son planını 2D simülatörde (ideal bisiklet
+modeli, aynı Pure Pursuit) yeniden sürdük:
+
+| Deneme | Sonuç |
+|---|---|
+| Eski plan, planın vites değiştirme noktasından | park (1.0 cm), geri girişte yön farkı ≤ 3° |
+| Eski plan, Gazebo'daki aracın **gerçek** vites değiştirme noktasından (plandan 0.30 m ötede) | **çarpışma** (28.38, 1.25); Gazebo'da (28.33, 1.22). Yön farkı 20.5° |
+| Aynı gerçek noktadan yeniden plan | park (0.4 cm) |
+| Aynı noktadan Pure Pursuit + yön geri beslemesi, kazanç 0.5 / 1 / 2 | çarpışma / çarpışma / park (9 cm) |
+
+Yön gecikmesi sonuçtu, sebep değil. Araç ileri kısmın sonunda plandan 0.30 m ötede durdu. Geri giriş tam
+direksiyon kilidiyle planlanmıştı; kırılacak fazladan direksiyon kalmadığı için bu fark kapanamadı. Gazebo'daki
+araç planın varsaydığı en küçük dönüş yarıçapını sürebiliyor: kayıtlarda geri ve ileri en büyük eğrilik planın
+%96–101'i, çarpışan koşuda %101.
+
+**Önlem 2: vites değişiminde kontrol** (`GEAR_LAT` 0.15 m, `GEAR_YAW` 5°). Araç her vites değişiminde zaten
+duruyor. Durduğu yer bir sonraki parçanın başından daha uzaksa, bulunduğu yerden yeniden planlıyor. 84 LiDAR
+koşusundaki 200 vites değişiminde sapma medyanı 0.6 cm, %95'lik dilimi 2 cm. Çarpışan koşudaki 0.30 m bunun çok
+dışında. 0.3 m'lik yoldan sapma kuralı o koşuda ancak sınırda devreye girerdi. Kural eklendikten sonraki 5 Gazebo
+koşusunun beşi de başarılı oldu, kural hiçbirinde devreye girmedi: eski seed 7 sokağı ×2, ana paralel, dik, eşit
+park yerli seed 8. Yön geri beslemeli bir kontrolcü yerine yeniden planlama seçildi. Kontrolcü 2D deneylerin de
+parçası, ve aynı durumu ancak yüksek kazançla kurtarıyor.
+
 **Not (2026-12-12): rastgele paralel sokak üreteci değişti.** Gerçek bir sokaktaki gibi bütün park
 yerleri artık aynı uzunlukta çiziliyor (`slot_pitch`), hedef de bunlardan biri. Komşu araçlar kendi yerlerinin
 içinde duruyor; hedefin iki yanındakiler ortak çizgiye 5–25 cm uzakta. `gap_ratio`, iki komşu arasındaki
