@@ -119,6 +119,9 @@ def main(args=None) -> None:
         rclpy.spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
+    except Exception:  # noqa: BLE001 - launch shut the context down mid-spin at the end of a run
+        if rclpy.ok():
+            raise
     finally:
         node.destroy_node()
         if rclpy.ok():

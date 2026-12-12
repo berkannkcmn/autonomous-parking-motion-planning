@@ -74,7 +74,7 @@ class ParkingNode(Node):
     GOAL_IMBALANCE = 0.20  # [m] ahead/behind gaps must differ by more (a neighbour over the line)
     GOAL_FREEZE = 2.5  # [m]
     GOAL_REACH = 3.0  # [m] how far beyond the footprint neighbours are looked for
-    GOAL_KNOWN = 0.9  # share of the measured strip that must have been seen (unknown counts as free)
+    GOAL_KNOWN = 0.9  # share of the goal footprint + free room to the nearest obstacles that must have been seen
     GOAL_STABLE = 2.0  # [s] sim time the same shift must be measured (a moving car / person is not a neighbour)
     # Yielding: after an emergency stop the car waits for the path to clear (a pedestrian crossing,
     # a car pulling out) and drives on with the SAME plan once it has been clear for YIELD_CLEAR s;
@@ -319,7 +319,9 @@ class ParkingNode(Node):
             self._finish(now)
             return
 
-        if changed and self._refine_goal(now, state):
+        # also while waiting for a path: the car stands still, so the map may never change again
+        # and a measured shift would never get past GOAL_STABLE
+        if (changed or self.mode == "waiting_path") and self._refine_goal(now, state):
             return
         if self.mode == "yielding":
             self._send(0.0, self.last_cmd[1])
@@ -522,7 +524,13 @@ class ParkingNode(Node):
                     ahead = min(ahead, float(s.min()) - half_u)
                 else:
                     behind = min(behind, float(-s.max()) - half_u)
-        return ahead, behind, (float(u[0]), float(u[1])), strip
+        # the part that must have been seen: the goal footprint and the free room up to the nearest
+        # obstacle on each side -- not the whole strip: behind the neighbours (deep in the stalls of a
+        # lot) the lidar never sees, and with the whole strip the goal was never refined (random
+        # perpendicular lot, neighbour over the line: "goal in collision" until the run gave up)
+        ra, rb = half_u + min(max(ahead, 0.0), self.GOAL_REACH), half_u + min(max(behind, 0.0), self.GOAL_REACH)
+        seen = Polygon([c + ra * u + hv * v, c + ra * u - hv * v, c - rb * u - hv * v, c - rb * u + hv * v])
+        return ahead, behind, (float(u[0]), float(u[1])), seen
 
     def _refine_goal(self, now: float, state, replan: bool = True) -> bool:
         """Centre the goal in the measured gap if a neighbour is too close (see GOAL_CLEAR_MIN).
