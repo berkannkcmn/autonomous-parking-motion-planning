@@ -1,0 +1,7 @@
+# built locally (ros2 run parking_gz build_vehicles --download), tens of MB
+assets/vehicles/
+# procedural textures, regenerated on demand
+assets/textures/facades/
+assets/textures/generated/
+__pycache__/
+*.pyc

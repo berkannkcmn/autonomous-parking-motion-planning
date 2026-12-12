@@ -23,6 +23,7 @@
 | 9 | Dar geometride RRT\* Hybrid A\*'ın gerisinde | Paralel: RRT\* 1.275'ten, Hybrid A\* 1.25'ten itibaren çözüyor; 1.275–1.35'te RRT\* %60–70. Dik: koridor < 4.75 m'de RRT\* %0–90, Hybrid A\* %100. |
 | 10 | Güvenlik payının dinamik durumda yan etkisi | Yakına düşen bir engel paya girince planlayıcı aracın bulunduğu yerden plan yapamıyordu (7 konum). Başlangıçta payı gevşetmek 7'sini de çözdü (bölüm 7.3). |
 | 11 | RRT\*'ın dar geometrideki başarısızlıkları kısmen iterasyon bütçesinden | 10 000 iterasyonla başarı %70 → %84, süre ~5 kat, maliyet aynı (bölüm 7.4). |
+| 12 | En dar paralel boşlukta RRT\*'ın ağacı park yerinden çıkamıyor | Başarısız başlangıçlarda 3000 denemede 5–6 düğüm. 10 000 iterasyon ya da örnekleme ayarları çözmüyor; "dar geçit" sorunu (bölüm 7.5). |
 
 Analiz sırasında Hybrid A\* maliyet fonksiyonunda bir **hata** bulundu ve düzeltildi (bkz. [Ek A](#ek-a-analiz-sırasında-bulunan-hata)).
 
@@ -300,6 +301,42 @@ RRT\*'ın dar geometrideki bütün başarısızlıkları `max_iterations` ile bi
 - Süreler aynı makinede ama farklı oturumlarda ölçüldü. Örneğin hedef kaymasında 3000 iterasyonla ilk planlama medyanı bu koşuda 1.9 s, README 8.4.1'deki koşuda 1.3 s. Bu yüzden yalnızca aynı koşu içindeki oranlar karşılaştırılmalı.
 
 `python simulation/rrt_iteration_study.py` → `results/rrt_iterations/`
+
+### 7.5 RRT\* dar boşlukta neden başarısız oluyor? (2026-12-11)
+
+Gazebo doğrulamasındaki 8 başarısız koşunun hepsi `parallel_hard` (boşluk oranı 1.3) senaryosunda RRT\*'a
+ait (`docs/gazebo_dogrulama.md`). Aynı 5 rastgele başlangıçta (deneylerin seed 0–4'ü) RRT\* tek bir ayar
+değiştirilerek çalıştırıldı. Son sütun ağaca eklenen düğüm sayısı (✗ = yol bulunamadı).
+
+| Değişiklik | Başarı | Medyan süre (ms) | Ağaç düğümü (seed 0..4) |
+|---|---|---|---|
+| varsayılan | 3/5 | 489 | 5✗, 6✗, 266, 8, 185 |
+| 10 000 iterasyon (30 s) | 3/5 | 1957 | 10✗, 25✗, 1212, 40, 1288 |
+| `curvature_scale` 1.0 | 2/5 | 467 | 5, 13✗, 23✗, 7, 11✗ |
+| ağaç başlangıçtan (`search_from_goal=False`) | 0/5 | 4217 | 688✗, 663✗, 648✗, 672✗, 634✗ |
+| yerel örnek σ 0.5 m / 10° | 3/5 | 781 | 36, 44✗, 330, 202, 26✗ |
+| `max_extend` 1.0 m | 3/5 | 474 | 5✗, 6✗, 331, 8, 168 |
+
+- **Ağaç park yerinden çıkamıyor.** Varsayılan ayarda başarısız iki başlangıçta 3000 denemede ağaca
+  yalnızca 5–6 düğüm eklenebildi. Ağaç hedeften (park yerinin içinden) büyüyor. Her adımda rastgele bir
+  noktaya en kısa Reeds–Shepp eğrisiyle uzanılıyor; boşluktan çıkmak ise birkaç küçük ileri–geri hamle
+  istiyor (Hybrid A\*'ın yolunda 3–4 vites değişimi). Rastgele noktaya giden tek eğri neredeyse her
+  zaman komşu araçlara çarpıyor. Küçük ağaç tek başına başarısızlık demek değil: seed 3'te 8 düğümle
+  doğrudan bağlantı bulundu.
+- **Bütçe ya da örnekleme ayarı çözmüyor.** 10 000 iterasyon aynı iki başlangıcı çözmüyor (ağaç 10–25
+  düğüm). Örnekleri park yerinin yakınına toplamak ağacı büyütüyor (26–44 düğüm), ama yine 2/5 başarısız.
+  Daha keskin dönüş (`curvature_scale` 1.0) sonucu kötüleştiriyor.
+- **Ağacı araçtan büyütmek ters yönden aynı duvara çarpıyor:** ağaç dışarıda 650+ düğüme büyüyor, ama
+  hiçbir dal park yerine giremiyor (0/5). Varsayılan `search_from_goal=True` seçimi bu yüzden doğru.
+- **Bu, örneklemeli planlayıcıların bilinen "dar geçit" sorunu.** Gerçek bir çözüm ayar değil, algoritma
+  değişikliği olurdu: örneğin park yerinin yakınında Hybrid A\* gibi küçük ileri–geri hareketlerle
+  genişlemek. Bu, RRT\*'ı Hybrid A\*'a yaklaştırıp karşılaştırmanın anlamını azaltacağı için yapılmadı.
+  Başarısızlıklar bir bulgu olarak bırakıldı (Kişi B kararı, 2026-12-11).
+- **Gazebo'daki iki "ilerleyip durma" koşusu:** LiDAR modunda iki koşuda araç 7–10 m ilerledikten sonra
+  durdu. Yaklaşınca harita değişiyor ve araç park yerinin yakınından yeniden plan istiyor. Sebebin aynı
+  dar geçit sorunu olması muhtemel, ama bu ayrıca doğrulanmadı.
+
+`python simulation/rrt_narrow_gap.py [--scenario parallel_hard] [--seeds 5]` (yalnız planlama, ~1 dk).
 
 ## 8. Bilinen sınırlamalar
 

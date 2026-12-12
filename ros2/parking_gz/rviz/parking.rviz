@@ -1,0 +1,192 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+      Splitter Ratio: 0.5
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 1
+      Plane Cell Count: 40
+      Offset:
+        X: 16
+        Y: 5
+        Z: 0
+      Color: 80; 80; 80
+      Alpha: 0.4
+    - Class: rviz_default_plugins/Map
+      Name: Lidar occupancy grid
+      Enabled: true
+      Alpha: 0.75
+      Color Scheme: map
+      Draw Behind: true
+      Topic:
+        Value: /mapping/grid
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Lidar 3D map (accumulated)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: AxisColor
+      Axis: Z
+      Use Fixed Frame: true
+      Autocompute Value Bounds: false
+      Min Value: 0
+      Max Value: 6
+      Topic:
+        Value: /mapping/cloud
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Lidar live scan
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 255; 255
+      Alpha: 0.8
+      Decay Time: 0
+      Topic:
+        Value: /mapping/scan
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Corner lidar front-left (live)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 170; 0
+      Alpha: 0.9
+      Topic:
+        Value: /mapping/scan_fl
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Corner lidar front-right (live)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 220; 60
+      Alpha: 0.9
+      Topic:
+        Value: /mapping/scan_fr
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Corner lidar rear-left (live)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 255; 80; 200
+      Alpha: 0.9
+      Topic:
+        Value: /mapping/scan_rl
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Corner lidar rear-right (live)
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 200; 80; 255
+      Alpha: 0.9
+      Topic:
+        Value: /mapping/scan_rr
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+        Depth: 2
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Scene
+      Enabled: true
+      Topic:
+        Value: /parking/scene
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/Path
+      Name: Planned path
+      Enabled: true
+      Color: 0; 230; 255
+      Line Style: Billboards
+      Line Width: 0.12
+      Alpha: 1
+      Topic:
+        Value: /parking/planned_path
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 1
+    - Class: rviz_default_plugins/Path
+      Name: Driven path
+      Enabled: true
+      Color: 255; 255; 255
+      Line Style: Lines
+      Alpha: 1
+      Topic:
+        Value: /parking/driven_path
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 5
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Ego footprint
+      Enabled: true
+      Topic:
+        Value: /parking/ego
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+        History Policy: Keep Last
+        Depth: 5
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Marker Scale: 1.5
+      Show Names: false
+  Global Options:
+    Background Color: 30; 32; 36
+    Fixed Frame: map
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Measure
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Distance: 38
+      Focal Point:
+        X: 16
+        Y: 4
+        Z: 0
+      Pitch: 1.0
+      Yaw: 4.71
+      Target Frame: map
+Window Geometry:
+  Height: 720
+  Width: 1100
+  Hide Left Dock: false

@@ -9,7 +9,8 @@ from src.environment.scenario_builder import random_start
 from src.metrics.metrics import final_errors
 from src.optimization.smoothing import smooth_path
 from src.environment.parking_env import ParkingEnv
-from src.planners.coarse_to_fine import CoarseToFinePlanner
+from src.planners.coarse_to_fine import CoarseToFineConfig, CoarseToFinePlanner
+from src.planners.hybrid_astar import HybridAStarConfig
 from src.planners.reeds_shepp import reeds_shepp_path
 from src.planners.replanning import ReplanningExecutor, load_dynamic_scenario
 from src.vehicle.bicycle_model import step
@@ -17,6 +18,14 @@ from src.vehicle.params import DEFAULT_PARAMS
 
 P = DEFAULT_PARAMS
 DT = 0.1
+
+
+def full_lock_planner() -> CoarseToFinePlanner:
+    """The planner these regression cases were found with: paths at full steering lock
+    (curvature_scale 1.0, the default before 0.95) -- the hardest case for the controller."""
+    return CoarseToFinePlanner(CoarseToFineConfig(fine=HybridAStarConfig(curvature_scale=1.0)))
+
+
 SCENARIOS = [f"{t}_{d}" for t in ("parallel", "perpendicular") for d in ("easy", "medium", "hard")]
 
 
@@ -44,6 +53,23 @@ def straight(x0, x1, direction, n=None):
 
 def lateral_error(states, ref):
     return max(min(math.hypot(s[0] - p[0], s[1] - p[1]) for p in ref) for s in states)
+
+
+# ---------------------------------------------------------------- speed zones
+def test_speed_zones_cruise_on_straights_only():
+    """A long straight is driven at up to cruise_speed (1.5 m/s) and still stops at its end;
+    a full-lock arc stays at target_speed; cruise_speed = target_speed restores 0.5 m/s."""
+    ref = straight(0.0, 20.0, 1)
+    states, cmds, crashed = drive(ref)
+    assert not crashed and max(v for v, _ in cmds) > 1.4
+    assert math.hypot(states[-1][0] - 20.0, states[-1][1]) < 0.1  # stopped at the end
+    slow_states, slow_cmds, _ = drive(ref, cfg=PurePursuitConfig(cruise_speed=0.5))
+    assert max(v for v, _ in slow_cmds) <= 0.5 + 1e-9
+    assert len(states) < 0.6 * len(slow_states)  # the approach takes far less time
+    k = P.max_curvature
+    arc = [(math.sin(k * s) / k, (1 - math.cos(k * s)) / k, k * s, 1) for s in np.arange(0.0, 6.0, 0.1)]
+    _, arc_cmds, _ = drive(arc)
+    assert max(v for v, _ in arc_cmds) <= 0.5 + 1e-9
 
 
 # ---------------------------------------------------------------- segments
@@ -140,7 +166,7 @@ HARD_STARTS = [
 
 def drive_from(name, start, cfg=None):
     env = ParkingEnv.from_scenario(name)
-    ref = CoarseToFinePlanner().plan(start, env.goal, env)
+    ref = full_lock_planner().plan(start, env.goal, env)
     assert ref is not None
     states, _, crashed = drive(ref, start=start, env=env, cfg=cfg)
     end, g = states[-1], env.goal
@@ -174,7 +200,7 @@ def goal_shift_seed_18(cfg):
     env, events = load_dynamic_scenario("dynamic/parallel_goal_shift")
     env.start = random_start(env, np.random.default_rng(18))
     ctrl = PurePursuitController(cfg, env.params)
-    res = ReplanningExecutor(CoarseToFinePlanner(), ctrl, smoother=smooth_path).run(env, events)
+    res = ReplanningExecutor(full_lock_planner(), ctrl, smoother=smooth_path).run(env, events)
     _, yaw_err = final_errors(res.driven[-1][:3], res.final_goal)
     return res, yaw_err
 
