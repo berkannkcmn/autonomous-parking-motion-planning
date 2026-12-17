@@ -1,6 +1,6 @@
 # Gazebo doğrulaması: 2D sonuçları fizik simülasyonunda ve LiDAR ile tutuyor mu?
 
-*6 Aralık 2026 · branch `feature/gazebo-experiments` · ham veriler `results/gazebo/`*
+*İlk sürüm 6 Aralık 2026, son güncelleme 17 Aralık 2026 · 180 koşunun ham verileri `results/gazebo/`*
 
 ## 1. Soru
 
@@ -173,6 +173,22 @@ gerçek boşluğun araç boyuna oranı olarak hesaplanıyor. Önceki sürümde h
 Yeni üreteçle seed 7, 8 ve 9 paralel sokaklarının üçü de başarılı (0.4 / 1.2 / 0.1 cm, çarpışma yok).
 Sunumdaki ana paralel sahne ile dinamik sahneler ekibin sabit senaryolarından geliyor, onlar değişmedi.
 
+### 3.7 Son sürüm: 36 rastgele ortam
+
+Bütün sürüş kuralları eklendikten sonra (commit `b075b1c`) 36 farklı rastgele ortam, yalnızca LiDAR ile ve
+Hybrid A\* (kaba→ince) ile birer kez koşuldu. **35'inde araç çarpışmasız park etti, hiçbirinde çarpışma olmadı.**
+
+| Grup | Başarı | Son konum hatası |
+|---|---|---|
+| Paralel | 9/9 | 0.8–2.2 cm |
+| Dik | 8/9 | 0.1–1.2 cm |
+| Açılı | 9/9 | 0.6–1.9 cm |
+| Hareketli (yaya, çıkan araç, çizgiyi aşan komşu) | 9/9 | 0.5–1.9 cm |
+
+Tek başarısızlık dik park ortam 7'dir (seed 13): önden ve geri girişin ikisi de her denemede 10 s'lik planlama
+sınırına takıldı, araç çarpmadan durup 60 s bekledi. Aynı ortam önceki koşularda 92–126 s'de park edebilmişti.
+Her ortam bir kez koşulduğu için bu oran yön gösterir, kesin bir başarı olasılığı değildir.
+
 ## 4. Bulgular
 
 **1. 2D sonuçları fizikte tutuyor.** Tam bilgiyle (Seviye 1) başarı oranları 2D ile **birebir aynı**: Hybrid A\*
@@ -229,7 +245,8 @@ nedeniyle süreler koşudan koşuya değişiyor.
   sürülüyor (sürtünme ve kütle var, motor modeli yok).
 - **Yine de ideal sensör kısımları:** Gerçekçi LiDAR modeli kayıpları ve gürültüyü içeriyor; yağmur, toz,
   hareket bozulması ve kalibrasyon hatası yok.
-- **Dinamik engel yok:** Ortam bu deneyde durağan.
+- **Dinamik engel yok:** 180 koşuluk karşılaştırmada ortam durağan. Hareketli ortamlar yalnızca bölüm 3.7'deki 9 koşuda var.
+- **Konum bilgisi hatasız:** Araç kendi konumunu Gazebo'dan alır; konum kestirimi (SLAM) ve odometri kayması yok.
 - **Planlama süresinin anlamı:** Gazebo'daki planlama süreleri, düğümün koşu boyunca yaptığı bütün planlamaları
   içeriyor. 2D'deki tek planlamayla birebir karşılaştırılmamalı.
 

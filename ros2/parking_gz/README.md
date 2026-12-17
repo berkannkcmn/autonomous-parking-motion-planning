@@ -7,22 +7,23 @@ sarı hedef). Sonuçlar: [`docs/gazebo_dogrulama.md`](../../docs/gazebo_dogrulam
 
 `autonomous-parking-motion-planning` reposundaki planlayıcıları ve Pure Pursuit kontrolcüsünü
 Gazebo'da fizik motoruyla sürülen bir Ackermann araç üzerinde çalıştırır. Repodaki 2D kod
-**değiştirilmez**, kütüphane olarak kullanılır (repo yolu: `$PARKING_REPO`, yoksa bu paketin içinde
-durduğu repo, yoksa `~/autonomous-parking-motion-planning`).
+kütüphane olarak kullanılır (repo yolu: `$PARKING_REPO`, yoksa bu paketin içinde durduğu repo, yoksa
+`~/autonomous-parking-motion-planning`). Bu çalışma sırasında 2D kodda iki varsayılan değişti: Hybrid A\*
+eğrilik payı (`curvature_scale` 0.95) ve Pure Pursuit'in düz kısımlardaki hızı (`cruise_speed` 1.5 m/s).
 
-> **Durum:** `feature/gazebo-sim` branch'inde, ana deneylerden bağımsız bir ek. `CLAUDE.md`'deki
-> "ROS / Gazebo yok" kararı nedeniyle `main`'e birleştirilmesi ekip kararına bağlıdır. Repodaki
-> `pytest` bu klasörü toplamaz (`testpaths = tests`); bu paketin testleri `ros2/parking_gz/test/`.
+> **Durum:** PR #22 ile `main`'e birleştirildi (Aralık 2026). Son sürüm, yalnızca LiDAR ile 36 rastgele
+> ortamın 35'inde çarpışmasız park etti. Repodaki `pytest` bu klasörü toplamaz (`testpaths = tests`);
+> bu paketin testleri `ros2/parking_gz/test/`.
 
 ## Kurulum (Ubuntu 24.04 veya Windows'ta WSL2)
 
 ```bash
 # WSL (Windows PowerShell):  wsl --install -d Ubuntu-24.04   → sonra Ubuntu terminalinde:
-git clone -b feature/gazebo-sim https://github.com/berkannkcmn/autonomous-parking-motion-planning.git
+git clone https://github.com/berkannkcmn/autonomous-parking-motion-planning.git
 cd autonomous-parking-motion-planning
 sudo bash ros2/parking_gz/setup_ubuntu.sh      # ROS 2 Jazzy + Gazebo + paket + Fuel modelleri (~4 GB, 10–20 dk)
-# yeni bir terminal:
-ros2 launch parking_gz park.launch.py scenario:=random
+# yeni bir terminal (araç yalnızca kendi LiDAR haritasını kullanır):
+ros2 launch parking_gz park.launch.py scenario:=random obstacles:=lidar
 ```
 
 `setup_ubuntu.sh`: ROS 2 Jazzy ve Gazebo Harmonic'i kurar, WSL'de OpenGL'i ekran kartına yönlendirir
@@ -30,10 +31,10 @@ ros2 launch parking_gz park.launch.py scenario:=random
 `build_vehicles --download` ile Fuel modellerini indirip araç kütüphanesini kurar (`assets/vehicles/`,
 git'e girmez). Testler: `cd ros2/parking_gz && python3 -m pytest test -q`.
 
-## LiDAR ve biriken harita (`feature/gazebo-sensors`)
+## LiDAR ve biriken harita
 
 Ego aracın tavanında 32 kanallı, 360° LiDAR var (`common.LidarSpec`: 1.9 m yükseklik, dikey −30°…+10°,
-720 yatay örnek, 30 m, 10 Hz, σ = 1 cm gürültü; −30° sayesinde 1 m yandaki 1.5 m'lik aracın gövdesi de
+720 yatay örnek, 30 m, 10 Hz, σ = 2 cm gürültü; −30° sayesinde 1 m yandaki 1.5 m'lik aracın gövdesi de
 görülür). `lidar_mapper` düğümü (`lidar:=true`, varsayılan) her taramayı:
 - aracın kendi gövdesine çarpan noktalardan ayıklar, odometri + montaj konumuyla haritaya taşır,
 - yüksekliğe göre ayırır: zemin (< 0.25 m), araç bandı (0.25–2 m, engel), yüksek (> 2 m: ağaç tepesi, bina),
@@ -88,7 +89,7 @@ Sürüş sırasında yola kutu bırakma: ilk sürümde (harita 1 Hz, acil durdur
 ~1.5–2 s gecikiyordu; harita 5 Hz + acil durdurma ile 2 acil durdurma + yeniden planlama, çarpışmasız park.
 Temkinli politika 4/4 başarısız ("hedef dolu"): hedef park yerinin bir kısmı başlangıçtan görünmüyor ve araç
 yerinde beklerken yeni bir şey göremiyor; bunun için ayrı bir keşif davranışı gerekir.
-**Tampon LiDAR'ları:** tavan LiDAR'ı aracın ortasında (raf üstünde) dururken alt ışınları zemine ~2.9 m'de
+**Tampon LiDAR'ları (ara sürüm; yerlerini aşağıdaki 4 köşe LiDAR'ı aldı):** tavan LiDAR'ı aracın ortasında (raf üstünde) dururken alt ışınları zemine ~2.9 m'de
 değiyor; tamponların hemen önü/arkası kör kalıyor. Ön ve arka tampona birer alçak sensör eklendi (0.55 m,
 200°, 8 kanal, 10 m); haritalayıcı üçünü kendi konum/yön/kör halkasıyla birleştirir, acil durdurma üçünün
 canlı taramasını kullanır. Aynı çalışmada üç hata düzeltildi: ilk plan olgunlaşmamış haritayla yapılıyordu
@@ -154,8 +155,18 @@ ros2 launch parking_gz park.launch.py scenario:=parallel_medium planner:=rrt_sta
 ros2 launch parking_gz park.launch.py gui:=false rviz:=false            # görüntüsüz, sonuç logda
 ```
 
-Argümanlar: `scenario`, `planner` (hybrid_astar | hybrid_astar_c2f | rrt_star | reeds_shepp),
-`seed`, `smooth` (true/false), `gui`, `rviz`, `repo`.
+Başlıca argümanlar (hepsi: `ros2 launch parking_gz park.launch.py --show-args`):
+
+| Argüman | Varsayılan | Değerler |
+|---|---|---|
+| `scenario` | `parallel_hard` | ekibin senaryosu, `.yaml` yolu ya da `random`, `random_parallel`, `random_perpendicular`, `random_angled` |
+| `obstacles` | `gazebo` | `gazebo` (tam bilgi), `lidar` (yalnızca aracın gördüğü), `yaml` (senaryo dosyası) |
+| `planner` | `hybrid_astar_c2f` | `hybrid_astar`, `hybrid_astar_c2f`, `rrt_star`, `reeds_shepp` |
+| `layout_seed` | `-1` | rastgele ortamın seed'i (−1: her açılışta yeni) |
+| `seed` | `0` | planlayıcının seed'i |
+| `goal_mode` | `yaml` | `auto` (önden ve geri girişten ucuz olan), `fixed` |
+| `lidar_model` | `realistic` | `realistic`, `ideal` |
+| `smooth`, `gui`, `rviz` | `true` | `true` / `false` |
 
 Koşu sonunda log'da tek satırlık sonuç yazılır:
 `RESULT SUCCESS | pos err … | yaw err … | collision … | min clearance … | RMS tracking … | gear changes …`
@@ -255,8 +266,9 @@ ros2 run parking_gz random_eval --n 20 --kind mixed                     # toplu:
 ```
 
 `parking_gz/random_scenario.py` repo'nun YAML şemasında senaryo üretir (2D simülatörde de çalışır):
-- **Paralel:** yol genişliği 7–9.5 m, boşluk oranı 1.3–1.8, bordür boyunca rastgele boy/en/aralık/açıda
-  araçlar (ara sıra eksik araç, bordürde direk), başlangıç boşluğun önünde ya da arkasında, ±15°.
+- **Paralel:** yol genişliği 7–9.5 m; bütün park yerleri aynı uzunlukta çizilir (`slot_pitch`, araç boyunun
+  1.25–1.7 katı) ve hedef bunlardan biridir. Araçlar kendi yerlerinin içinde durur, ara sıra boş yer kalır.
+  `gap_ratio`, iki komşu arasındaki gerçek boşluğun araç boyuna oranıdır.
 - **Dik:** park yeri oranı 1.28–1.6, koridor 5–7 m, 8–12 park yeri, %55–90 doluluk, bazen karşı sıra;
   başlangıç koridorun herhangi bir yerinde, iki yönden.
 - **Açılı (diyagonal):** tek yönlü koridor (+x), park yerleri koridora 45–65°, ileri girilir (burun
@@ -269,10 +281,9 @@ yeri için iki hedef planlanır — senaryonun hedefi ve 180° çevrilmişi (gö
 ucuz olan seçilir: maliyet = yol uzunluğu + 3 m × vites değişimi (`parking_gz/goal_select.py`). Bir hedef
 çarpışmalıysa veya yolu yoksa diğeri kullanılır; yeniden planlamada seçim baştan yapılır. Log'da
 `chose tail-in (tail-in: cost 13.4; nose-in: cost 14.4)` gibi yazılır. 2D'de 20'şer düzende: dik park
-15 geri / 5 düz, açılı park 20/20 düz (tek yönlü koridor, başlangıç hedeften önce). Planlama süresi
-ikiye katlanır (medyan ~0.65–0.75 s). Her seçeneğe en fazla 10 s planlama süresi verilir
-(`OPTION_TIME_LIMIT`; zaman aşımı = "yol yok"), böylece en kötü durum ~20 s (önce ~30 s). İlk sınır 5 s'ydi;
-geç görülen alçak bir engelden sonra koridorun ortasından yeniden planlama gerçek dünyada bile 5.9 s sürdü.
+15 geri / 5 düz, açılı park 20/20 düz (tek yönlü koridor, başlangıç hedeften önce). Her seçeneğe en fazla
+10 s planlama süresi verilir (`OPTION_TIME_LIMIT`; zaman aşımı = "yol yok"). İki seçenek paralel arandığı
+için en kötü durum ~10 s'dir (sırayla aranırken ~20 s'ydi). İlk sınır 5 s'ydi; geç görülen alçak bir engelden sonra koridorun ortasından yeniden planlama gerçek dünyada bile 5.9 s sürdü.
 Paralel park ve ekibin sabit senaryoları sabit hedefle çalışır. Zorlamak için: `goal_mode:=auto|fixed`.
 
 Launch'ta üretilen düzen 2D'de planlanabilir olana kadar yeniden üretilir; kullanılan `layout_seed`
@@ -339,6 +350,14 @@ aşımına düşüyor / süreç kilitlenebiliyor); sahne bir kez istenir, sonras
 |---|---|
 | `parking_gz/world_gen.py` | Senaryo YAML → SDF dünya (park etmiş araçlar, park yeri çizgisi, bordürler, ego araç). `ros2 run parking_gz gen_world --scenario X --out f.sdf` |
 | `parking_gz/parking_node.py` | Planla → `/ego/odom`'dan arka aks pozu → Pure Pursuit (dt = 0.1 s, sim zamanı) → Ackermann komutları; RViz işaretçileri ve sonuç metrikleri |
+| `parking_gz/lidar_mapper.py`, `ground_seg.py`, `sensor_model.py` | LiDAR taramalarından doluluk haritası ve 3B harita; zemin ayrımı; gerçekçi dönüş kaybı |
+| `parking_gz/lidar_obstacles.py`, `world_obstacles.py` | Planlama engelleri: aracın haritasından (Seviye 2) / çalışan dünyadan (Seviye 1) |
+| `parking_gz/goal_select.py` | Önden / geri giriş seçimi, hedef düzeltme |
+| `parking_gz/traffic.py`, `scenarios/dyn_*.yaml` | Hareketli yaya ve araçlar |
+| `parking_gz/random_scenario.py`, `random_eval.py` | Rastgele ortam üretimi ve toplu değerlendirme |
+| `parking_gz/gz_experiments.py`, `report_figures.py` | Ekibin deney matrisi Gazebo'da; rapor grafikleri |
+| `parking_gz/record_video.py`, `make_gif.py`, `search_animation.py`, `planner_comparison.py`, `maneuver_figure.py` | Video, GIF ve figürler |
+| `parking_gz/vehicle_assets.py`, `scene_dressing.py` | Araç kütüphanesi, sahne süsleme |
 | `parking_gz/common.py` | Repo yolu, Gazebo'ya özgü araç ölçüleri (iz genişliği, tekerlek yarıçapı), bisiklet → Ackermann dönüşümü |
 | `launch/park.launch.py` | Gazebo + ros_gz_bridge + düğüm + RViz2 |
 

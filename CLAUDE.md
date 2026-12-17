@@ -11,14 +11,16 @@ Otonom bir araç, park etmiş araçlar ve dar alanlar arasında kendisine ayrıl
 - Hybrid A\* (Reeds–Shepp analitik genişlemeli) ve RRT\* (Reeds–Shepp steering) karşılaştırması
 - Park geometrisi ve hedef değişiminin etkisi; basit dinamik durum (yeni engel / hedef kayması → yeniden planlama)
 - Başarısızlık durumlarının bilimsel analizi
+- 3B Gazebo ortamında aynı planlama ve kontrol koduyla, yalnızca aracın LiDAR verisini kullanarak park (sonradan eklendi; sunumun ana kısmı)
 - Metrikler: başarı oranı, son konum hatası (m), yönelim hatası (°), vites değişim sayısı, yol uzunluğu, min. engel mesafesi, planlama süresi (ms), RMS takip hatası
 
 ## Teknik kararlar (değiştirilmez)
 
-- Python 3.11+ (`requires-python >= 3.11`; 3.11 veya 3.12), saf Python 2B simülatör (Matplotlib animasyon). **ROS / Gazebo / CARLA yok.**
+- Python 3.11+ (`requires-python >= 3.11`; 3.11 veya 3.12), saf Python 2B simülatör (Matplotlib animasyon). `src/`, `simulation/` ve `tests/` ROS'a veya Gazebo'ya **bağımlı olmaz**.
+- 3B simülasyon: ROS 2 Jazzy + Gazebo Harmonic, yalnızca `ros2/parking_gz/` içinde (PR #22 ile `main`'de). 2B çekirdeği kütüphane olarak kullanır. CARLA kullanılmaz.
 - Kütüphaneler: numpy, scipy, matplotlib, shapely, pyyaml, pandas, tqdm, pytest, pillow. Yeni bağımlılık için ekip onayı gerekir.
 - Araç: kinematik bisiklet modeli, **arka aks referanslı**. L = 2.7 m, uzunluk 4.5 m, genişlik 1.8 m, arka çıkıntı 0.9 m, maks. direksiyon 35° (R_min ≈ 3.86 m). Tüm parametreler yalnızca `src/vehicle/params.py` içindedir (`DEFAULT_PARAMS`). Sayıları koda gömmeyin.
-- Kontrolcü: Pure Pursuit. Path ileri/geri segmentlere bölünür; vites değişiminde araç durur, sonra yön değiştirir. `PurePursuitController(PurePursuitConfig(...)).step(state, ref, dt)`, `reset()`, `is_finished(state, ref)`; varsayılan 0.5 m bakış, 0.5 m/s. **Sürüş sırasında çarpışma** `env.is_collision(state, margin=0.0)` ile (gerçek ayak izi) kontrol edilir; büyütülmüş ayak izi yalnızca planlama içindir.
+- Kontrolcü: Pure Pursuit. Path ileri/geri segmentlere bölünür; vites değişiminde araç durur, sonra yön değiştirir. `PurePursuitController(PurePursuitConfig(...)).step(state, ref, dt)`, `reset()`, `is_finished(state, ref)`; varsayılan 0.5 m bakış, manevrada 0.5 m/s, düz kısımlarda 1.5 m/s'ye kadar (`cruise_speed`). **Sürüş sırasında çarpışma** `env.is_collision(state, margin=0.0)` ile (gerçek ayak izi) kontrol edilir; büyütülmüş ayak izi yalnızca planlama içindir.
 - Referans implementasyon: PythonRobotics (AtsushiSakai, MIT). Uyarlanan her dosyanın başına kaynak dosya, lisans ve değişiklikler yazılır (stub'larda şablon var). Ayrıca README bölüm 06'daki tabloya eklenir.
 - Windows + Linux karışık ekip: dosya yolları için **her zaman `pathlib`** kullanılır; mutlak/kişisel yol yazılmaz (`src/common/utils.py` içindeki `REPO_ROOT`, `SCENARIO_DIR`, `RESULTS_DIR` kullanılır).
 - Rastgelelik içeren her şey `seed` parametresi alır (`src/common/utils.set_seed`).
@@ -60,10 +62,13 @@ src/control/       pure_pursuit.py                                         [çal
 src/metrics/       metrics.py (RunMetrics, path_length, gear_changes, min_clearance_along, final_errors, rms_tracking_error) [çalışıyor]
 simulation/        run_demo.py, scenarios/*.yaml (parallel/perpendicular × easy/medium/hard)
 tests/             pytest testleri (pyproject.toml repo kökünü pythonpath'e ekler)
+ros2/parking_gz/   ROS 2 + Gazebo paketi: dünya üretimi, LiDAR haritası, sürüş düğümü, trafik, video [çalışıyor]
 results/ docs/ assets/ references/ cv/
 ```
 
 Kod repo kökünden çalıştırılır: `pytest`, `python simulation/run_demo.py --scenario parallel_easy [--planner hybrid_astar|rrt_star]`.
+
+3B (Ubuntu 24.04 veya WSL2): `ros2 launch parking_gz park.launch.py scenario:=random_parallel obstacles:=lidar`. Paketin testleri ayrıdır: `cd ros2/parking_gz && python3 -m pytest test -q`. Ayrıntılar `ros2/parking_gz/README.md`, sonuçlar `docs/gazebo_dogrulama.md`.
 
 ## Kurallar
 
@@ -91,7 +96,7 @@ RRT\* Reeds–Shepp'e bağımlıdır. Reeds–Shepp API'si (`src/planners/reeds_
 - `all_reeds_shepp_paths(...) -> list[RSPath]`: tüm adaylar, kısadan uzuna sıralı. `sample_rs_path(rs, start, max_curvature, step_size)` ile `Path`'e çevrilir.
 - `first_collision_free_path(start, goal, env, max_curvature)`: çarpışmasız ilk aday (analitik genişleme).
 
-Hybrid A\* (`src/planners/hybrid_astar.py`, tamamlandı): `HybridAStarPlanner(config=HybridAStarConfig(...)).plan(start, goal, env)`. Çağrıdan sonra `planner.last_stats` (`PlanStats`: success, expansions, time_ms, cost, failure_reason) okunabilir; RRT\* de aynı alanları sunmalı ki metrikler ortak toplansın. `reverse_path(path)` bir yolu ters çevirir (yönleri de çevirir). Varsayılan olarak yumuşak bir engel mesafesi cezası açıktır (`clearance_cost=20`, `clearance_safe_dist=0.3`); `clearance_cost=0` ile kapatılır.
+Hybrid A\* (`src/planners/hybrid_astar.py`, tamamlandı): `HybridAStarPlanner(config=HybridAStarConfig(...)).plan(start, goal, env)`. Çağrıdan sonra `planner.last_stats` (`PlanStats`: success, expansions, time_ms, cost, failure_reason) okunabilir; RRT\* de aynı alanları sunmalı ki metrikler ortak toplansın. `reverse_path(path)` bir yolu ters çevirir (yönleri de çevirir). Varsayılan olarak yumuşak bir engel mesafesi cezası açıktır (`clearance_cost=20`, `clearance_safe_dist=0.3`); `clearance_cost=0` ile kapatılır. Planlama, aracın en büyük eğriliğinin %95'iyle yapılır (`curvature_scale=0.95`); kontrolcüye düzeltme payı kalır.
 
 RRT\* (`src/planners/rrt_star.py`, tamamlandı): `RRTStarPlanner(RRTStarConfig(...), seed=s).plan(start, goal, env)`, `last_stats` Hybrid A\* ile aynı `PlanStats` (`expansions` = iterasyon). Varsayılan: hedeften büyüyen ağaç, 3000 iterasyon / 10 s, `curvature_scale=0.9` (takip edilebilirlik için). Rastgele olduğundan metrikler seed başına toplanır.
 

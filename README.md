@@ -714,7 +714,7 @@ Kinematik olarak uygulanabilir bir yol, kontrolcü onu sürebilmedikçe yeterli 
 
 ### 9.1 Takvim
 
-| Hafta | Tarih | Hedef | Durum (3 Ara) |
+| Hafta | Tarih | Hedef | Durum |
 |---|---|---|---|
 | 1 | 30 Kas – 6 Ara | Altyapı + Reeds–Shepp, Hybrid A\*, RRT\* çalışır halde. **6 Ara: birleştirme** | Tamamlandı; birleştirme 3 Ara'da yapıldı |
 | 2 | 7 – 13 Ara | Pure Pursuit, smoothing, `run_experiments.py`, deney matrisinin koşulması | Erken tamamlandı (2 Ara) |
