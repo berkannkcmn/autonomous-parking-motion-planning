@@ -2,7 +2,11 @@
 
 > **Alan:** Autonomous Driving & Optimal Control · **Konu No:** 12 · **Teslim:** ~18 Aralık 2026
 
-Otonom bir aracın 2B sanal bir park alanında, başlangıç konumundan hareket edip park etmiş araçlara ve sınırlara çarpmadan hedef park pozisyonuna ulaşmasını sağlayan bir **planlama + kontrol** sistemi. Sistem, aracın yanlamasına hareket edememesini (nonholonomik kısıt) ve minimum dönüş yarıçapını hesaba katar.
+Otonom bir aracın, başlangıç konumundan hareket edip park etmiş araçlara ve sınırlara çarpmadan hedef park pozisyonuna ulaşmasını sağlayan bir **planlama + kontrol** sistemi. Sistem, aracın yanlamasına hareket edememesini (nonholonomik kısıt) ve minimum dönüş yarıçapını hesaba katar.
+
+Çalışma 2B bir Python simülatöründe başladı. Aynı planlama ve kontrol kodu daha sonra **ROS 2 Jazzy + Gazebo Harmonic** üzerinde fizik motorlu, LiDAR'lı bir 3B ortama taşındı ([`ros2/parking_gz`](ros2/parking_gz/README.md)). Son sürümde araç, **yalnızca kendi LiDAR verisiyle 36 rastgele ortamın 35'inde** çarpışmasız park etti (bölüm 8.4.2).
+
+![Paralel park, yalnızca LiDAR haritasıyla (4× hızlı)](ros2/parking_gz/media/paralel_park_lidar.gif)
 
 ---
 
@@ -73,17 +77,18 @@ Amaç, aşağıdaki koşulları sağlayan bir yörünge $q(t)$ ve kontrol girdis
 - İki planlayıcının karşılaştırılması: **Hybrid A\*** (Reeds–Shepp analitik genişlemeli) ve **RRT\*** (Reeds–Shepp steering).
 - Park geometrisi ve hedef değiştiğinde davranış farkının incelenmesi; basit dinamik durum (yeni engel / hedef kayması → yeniden planlama).
 - Başarısızlık durumlarının bilimsel analizi.
+- **Sonradan eklenen hedef:** aynı sistemin 3B fizik simülasyonunda, hazır engel bilgisi olmadan, yalnızca LiDAR ile park etmesi.
 
 ### 2.4 Kapsam
 
 | Kapsam içi | Kapsam dışı |
 |---|---|
 | 2B düzlemde kinematik bisiklet modeli (arka aks referanslı) | Tam dinamik model (lastik kuvvetleri, kayma) |
-| Statik engeller ve bilinen harita (YAML senaryolar) | Gerçek sensörlerle algılama ve haritalama (SLAM) |
-| Paralel ve dik park senaryoları (3 zorluk seviyesi) | Açılı park (zaman kalırsa) |
-| Basit dinamik durum: yeni engel / hedef kayması → yeniden planlama | Trafik içinde sürüş, yaya etkileşimi, çok araçlı koordinasyon |
-| Hybrid A\* ve RRT\* karşılaştırması, Pure Pursuit takibi | ROS / Gazebo / CARLA entegrasyonu, gerçek araç deneyi |
-| | Konum/aktüatör gürültüsü ve gecikme (zaman kalırsa, opsiyonel) |
+| 2B: statik engeller ve bilinen harita (YAML senaryolar) | Konum kestirimi (SLAM): 3B'de odometri simülasyondan hatasız alınır |
+| 2B: paralel ve dik park senaryoları (3 zorluk seviyesi) | Boş park yeri arama: hedef park yeri araca verilir |
+| 2B: basit dinamik durum, yeni engel / hedef kayması → yeniden planlama | Yaya ve araç hareketinin tahmini, çok araçlı koordinasyon |
+| Hybrid A\* ve RRT\* karşılaştırması, Pure Pursuit takibi | Gerçek araç deneyi |
+| 3B (Gazebo): paralel, dik ve açılı park; simüle LiDAR ile haritalama; yaya, park yerinden çıkan araç, çizgiyi aşan komşu araç | Aktüatör gecikmesi |
 
 ---
 
@@ -243,11 +248,11 @@ Uygulama: `src/planners/replanning.py` (`ReplanningExecutor`). Olaylar senaryo Y
 | **Pure Pursuit** | Basit ve sağlamdır, az parametre gerektirir, düşük hızlı park için yeterlidir. Ekibin kısıtlı süresine uygundur. |
 | **Saf Python 2B simülatör** | Kurulumu kolaydır, Windows ve Linux'ta aynı şekilde çalışır. Deneyler hızlı ve tekrarlanabilirdir (seed). Tüm kod incelenebilir. |
 
-**Neden CARLA / ROS / Gazebo değil?**
+**Neden önce 2B, sonra Gazebo?**
 
-- Proje sorusu algılama veya araç dinamiği değil, **nonholonomik hareket planlama**. 3B fizik simülasyonu bu soruya katkı sağlamaz.
-- CARLA güçlü bir GPU ve büyük kurulum ister. ROS ise Windows'ta zahmetlidir. Karışık işletim sistemli ekip ve ~2.5 haftalık süre için risklidir.
-- Yüzlerce deney koşusu (bkz. bölüm 08) hızlı bir simülatör gerektirir. 2B kinematik simülasyon saniyeler içinde biter.
+- Temel soru **nonholonomik hareket planlama**. Bunun için hızlı ve tekrarlanabilir bir 2B simülatör yeterliydi; yüzlerce deney koşusu (bkz. bölüm 08) onunla yapıldı.
+- 2B planlayıcılar ve kontrolcü tamamlanınca, sonuçların fizik motoru ve eksik bilgi altında da geçerli olup olmadığını görmek için **ROS 2 Jazzy + Gazebo Harmonic** eklendi. 2B çekirdek kütüphane olarak kullanılmaya devam eder.
+- CARLA kullanılmadı: güçlü bir GPU ve büyük kurulum ister, ihtiyaç duyulan sensörleri ve aracı Gazebo karşıladı.
 
 **Değerlendirilen ama kapsam dışı bırakılan alternatifler:**
 
@@ -326,6 +331,7 @@ autonomous-parking-motion-planning/
 │   ├── failure_analysis.py, failure_plots.py         # başarısızlık analizi (docs/)
 │   ├── rrt_iteration_study.py                        # RRT* iterasyon bütçesi ölçümü
 │   └── make_figures.py                               # README GIF'leri ve figürleri
+├── ros2/parking_gz/     # ROS 2 + Gazebo paketi: dünya üretimi, LiDAR haritası, sürüş düğümü, trafik, video
 ├── tests/               # pytest
 ├── results/             # deney CSV'leri, özet tabloları ve analiz figürleri
 ├── assets/              # README GIF'leri ve figürleri
@@ -347,9 +353,12 @@ autonomous-parking-motion-planning/
 | Sonuç analizi | pandas, tqdm |
 | Test | pytest |
 | Sürüm kontrolü | Git + GitHub (feature branch + PR) |
+| 3B simülasyon | Gazebo Harmonic, ROS 2 Jazzy, RViz2 (Ubuntu 24.04 veya Windows'ta WSL2) |
 | Referans implementasyon | [PythonRobotics](https://github.com/AtsushiSakai/PythonRobotics) (MIT) |
 
-**Simülatör:** Saf Python 2B kinematik simülatördür. ROS, Gazebo ve CARLA **kullanılmaz**. Rastgelelik içeren her yer `seed` parametresi alır.
+**2B simülatör:** Saf Python kinematik simülatördür ve tek başına çalışır; ROS veya Gazebo kurulumu gerektirmez. Rastgelelik içeren her yer `seed` parametresi alır.
+
+**3B simülasyon:** [`ros2/parking_gz`](ros2/parking_gz/README.md) paketi, `src/` altındaki planlayıcıları ve Pure Pursuit'i fizik motoruyla sürülen Ackermann bir araca bağlar. Araç engelleri simülasyondan hazır (`obstacles:=gazebo`) ya da yalnızca kendi LiDAR haritasından (`obstacles:=lidar`) alır. Ayrıntılar: [docs/gazebo_dogrulama.md](docs/gazebo_dogrulama.md).
 
 **Senaryo dosyası örneği** (`simulation/scenarios/parallel_hard.yaml`; yaw değerleri **derece**, pozlar **arka aks**):
 
@@ -467,6 +476,16 @@ python simulation/failure_analysis.py obstacle-map --planner hybrid_astar_c2f --
 python simulation/rrt_iteration_study.py                      # 3000 vs 10 000 iterasyon → results/rrt_iterations/
 ```
 
+3B simülasyon (Ubuntu 24.04 veya WSL2; kurulum ~4 GB indirir, ayrıntılar [`ros2/parking_gz/README.md`](ros2/parking_gz/README.md)):
+
+```bash
+sudo bash ros2/parking_gz/setup_ubuntu.sh
+# yeni bir terminalde, yalnızca LiDAR ile:
+ros2 launch parking_gz park.launch.py scenario:=random_parallel obstacles:=lidar
+ros2 launch parking_gz park.launch.py scenario:=random_perpendicular obstacles:=lidar
+ros2 launch parking_gz park.launch.py scenario:=random_angled obstacles:=lidar
+```
+
 README görselleri (GIF'ler ve figürler, bölüm 8.5) `assets/` klasörüne üretilir:
 
 ```bash
@@ -479,7 +498,7 @@ python simulation/make_figures.py all          # veya: gifs | overview | compare
 
 ### 8.1 Birim testleri
 
-`pytest` ile 16 dosyada 149 test (~70 s). Başlıcaları:
+`pytest` ile 151 test (2026-12-12'de hepsi geçti). 3B paketin 19 testi ayrıdır: `cd ros2/parking_gz && python3 -m pytest test -q`. Başlıcaları:
 
 - `tests/test_bicycle_model.py`: düz/geri hareket, dönüş yönü, maksimum direksiyonda tam çember ($R_{min}$ doğrulaması), direksiyon sınırlaması.
 - `tests/test_collision.py`: tüm senaryolarda başlangıç ve hedefin çarpışmasız olması, boşluk oranları, engel/sınır çarpışması, yönelime bağlılık, `min_clearance` değeri, güvenlik payı, çalışma anında engel ekleme.
@@ -585,6 +604,28 @@ Zaman metrikleri **tek bir bilgisayarda** ölçülür: Intel Core 12. nesil (Fam
 - **Süre ölçümü notu:** Smoothing'siz ilk koşudaki süreler (`results/dynamic_raw/`) bu koşudakilerin yaklaşık 2 katıydı. Fark, smoothing'in hiç rol oynamadığı `parallel_blocked_slot` ilk planlamasında da aynı oranda görülüyor. Yani farkın nedeni smoothing değil, bilgisayarın o anki durumu. Bu koşunun süreleri, statik deneylerle (bölüm 8.4) tutarlı.
 - **Rastgele başlangıç olayın etkisini değiştiriyor:** dik parktaki engel, başlangıca göre koşuların %70–95'inde yolu kesiyor.
 
+### 8.4.2 3B ortam (Gazebo) sonuçları
+
+**Son sürüm, yalnızca LiDAR:** 36 rastgele ortam, her biri farklı seed ile bir kez koşuldu (2026-12, commit `b075b1c`). **35/36 park, çarpışma yok.**
+
+| Grup | Başarı | Son konum hatası |
+|---|---|---|
+| Paralel | 9/9 | 0.8–2.2 cm |
+| Dik | 8/9 | 0.1–1.2 cm |
+| Açılı | 9/9 | 0.6–1.9 cm |
+| Hareketli (yaya, çıkan araç, çizgiyi aşan komşu) | 9/9 | 0.5–1.9 cm |
+
+Tek başarısızlık dik park ortam 7 (seed 13): iki giriş yönü de 10 s'lik planlama sınırına takıldı, araç çarpmadan durup bekledi.
+
+**Planlayıcı karşılaştırması:** aynı 6 senaryo × 5 seed × 2 planlayıcı, üç düzeyde (180 koşu, çarpışma yok). Bu koşular son sürüş kurallarından (yoldan sapma, vites denetimi) öncedir.
+
+| Planlayıcı | 2B | Gazebo, tam bilgi | Gazebo, LiDAR |
+|---|---|---|---|
+| Hybrid A\* (kaba→ince) | 30/30 | 30/30 | 30/30 |
+| RRT\* | 28/30 | 28/30 | 26/30 |
+
+RRT\*'ın 8 kaybının hepsi `parallel_hard`'da ve nedeni yol bulamamak; 2B'deki dar geçit bulgusuyla uyumlu. Yöntem, grafikler ve başarısızlık incelemeleri: [docs/gazebo_dogrulama.md](docs/gazebo_dogrulama.md).
+
 ### 8.5 Örnek çıktılar
 
 Bütün görseller `python simulation/make_figures.py all` ile `assets/` klasörüne üretilir (~1 dk). Animasyonlarda araç ileri giderken mavi, geri giderken turuncu, **gerçek** bir çarpışmada kırmızıdır. Uzun GIF'ler 4 kat hızlı oynar.
@@ -677,7 +718,7 @@ Kinematik olarak uygulanabilir bir yol, kontrolcü onu sürebilmedikçe yeterli 
 |---|---|---|---|
 | 1 | 30 Kas – 6 Ara | Altyapı + Reeds–Shepp, Hybrid A\*, RRT\* çalışır halde. **6 Ara: birleştirme** | Tamamlandı; birleştirme 3 Ara'da yapıldı |
 | 2 | 7 – 13 Ara | Pure Pursuit, smoothing, `run_experiments.py`, deney matrisinin koşulması | Erken tamamlandı (2 Ara) |
-| 3 | 14 – 18 Ara | Dinamik senaryo, başarısızlık analizi, grafikler, README, demo videosu | Demo videosu dışında tamamlandı |
+| 3 | 14 – 18 Ara | Dinamik senaryo, başarısızlık analizi, grafikler, README, demo videosu | Tamamlandı; demo videoları 3B ortamdan kaydedildi (depoya yalnızca GIF eklendi) |
 
 ```mermaid
 gantt
@@ -723,6 +764,9 @@ gantt
 | 2026-12-03 | Kısa son segment düzeltildi: Pure Pursuit'te uzun bakış (1.5 m) yalnızca tek yönlü dönen kısa segmentlerde, kısa S-eğrilerinde temel bakış (`short_lookahead_on_s_curves=False`); dinamik deney yeniden koşuldu; 2 test | Dinamik `parallel_goal_shift` seed 18: 3.7° → 0.44° (Hybrid A\* ve kaba→ince 60/60). Statik matris regresyon için yeniden koşuldu: park sonuçları aynı (343/360), yalnızca 2 koşuda yönelim hatası < 0.4° değişti. Süreler makine durumu yüzünden %15–35 farklı ölçüldüğü için yayımlanan statik tablo korundu | RRT\*'ta ilk çözümden sonra iyileştirmeyi sınırlamak (Kişi B); final rapor, demo |
 | 2026-12-03 | PR #18 birleştirildi, birleşmiş dallar temizlendi; README'deki eski bilgiler düzeltildi (test sayısı 149, Gantt şeması gerçekleşen tarihlere göre) | Teslim için açık iş: demo videosu | Demo videosu ve final README (Kişi D); RRT\* iyileştirme sınırı (Kişi B, isteğe bağlı) |
 | 2026-12-03 | README 8.6'daki iki eski bilgi düzeltildi: yeniden planlama süreleri bölüm 8.4.1 ile eşitlendi, "hedef kayması" satırı PR #18 sonrasına göre güncellendi | Teslim için açık iş: demo videosu | Demo videosu ve final README (Kişi D) |
+| 2026-12-04 – 12-06 | 3B ortam: `ros2/parking_gz` (ROS 2 Jazzy + Gazebo Harmonic), LiDAR haritası, yalnızca LiDAR ile planlama, acil durma; Hybrid A\* eğrilik payı 0.95; 180 koşuluk 2B ↔ Gazebo karşılaştırması | Hybrid A\* üç düzeyde de 30/30, RRT\* LiDAR ile 26/30; çarpışma yok | Videolar, hareketli ortam |
+| 2026-12-10 – 12-12 | Sunum videoları; yaya, çıkan araç ve çizgiyi aşan komşu; yol verme, yoldan sapma ve vites denetimi, hedef düzeltme; giriş yönleri paralel planlanıyor. PR #22 `main`'e birleştirildi | Bir rastgele ortamda kaldırıma çarpma yaşandı; nedeni bulundu, vites denetimi eklendi. Son sürüm 36 ortamın 35'inde park etti, çarpışma yok; biri planlama süresine takıldı | Final rapor ve sunum |
+| 2026-12-17 | README 3B çalışmaya göre güncellendi: kapsam, yöntem gerekçesi, kurulum, sonuçlar (8.4.2); proje raporu ve sunum hazırlandı | Statik 2B matris eğrilik payı eklenmeden önceki ayarlarla ölçüldü, tekrarlanmadı | Teslim |
 
 ---
 
